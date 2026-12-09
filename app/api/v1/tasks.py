@@ -11,9 +11,45 @@ from app.database import get_db
 from app.models.task import Task, task_assignments
 from app.models.group import Group, group_members
 from app.models.user import User
-from app.schemas.task import TaskCreate, TaskUpdate, TaskResponse, TaskAssignmentUpdate
+from app.schemas.task import (
+    TaskCreate, TaskUpdate, TaskResponse, TaskAssignmentUpdate, check_schedule,
+)
 
 router = APIRouter()
+
+
+def check_enough_assignees(people_required: int, assignee_count: int) -> None:
+    """
+    Make sure a task has at least as many assigned users as it needs per turn.
+
+    Raises:
+        HTTPException: 400 if too few users are assigned
+    """
+    if assignee_count < people_required:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Task needs {people_required} people per turn "
+                f"but only {assignee_count} assigned"
+            ),
+        )
+
+
+def write_assignments(db: Session, task_id: int, user_ids: List[int]) -> None:
+    """
+    Insert assignments for a task, using list order as rotation order.
+
+    Callers must delete any existing assignments for the task first.
+    """
+    for position, user_id in enumerate(user_ids):
+        db.execute(
+            task_assignments.insert().values(
+                task_id=task_id,
+                user_id=user_id,
+                position=position,
+            )
+        )
+
 
 def verify_admin_role(group_id: int, user_id: int, db: Session) -> None:
     """
@@ -49,7 +85,7 @@ def verify_admin_role(group_id: int, user_id: int, db: Session) -> None:
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
         404: {"description": "Group not found"},
-        400: {"description": "Assigned user IDs are not members of this group"}
+        400: {"description": "Assigned user IDs are not members of this group / Too few assigned users"}
     }
 )
 def create_task(
@@ -64,7 +100,8 @@ def create_task(
 
     Any member of the group can create tasks. By default, tasks are assigned
     to all current group members. Optionally specify assigned_user_ids to
-    assign to specific members only.
+    assign to specific members only; their order is the rotation order.
+    At least people_required users must be assigned.
 
     Args:
         group_id: ID of the group
@@ -98,26 +135,23 @@ def create_task(
                 detail=f"Users {list(invalid_ids)} are not members of this group"
             )
 
+    check_enough_assignees(task_data.people_required, len(assigned_user_ids))
+
     # Create task
     new_task = Task(
         name=task_data.name,
         emoji=task_data.emoji,
         category=task_data.category,
-        group_id=group_id
+        group_id=group_id,
+        schedule_type=task_data.schedule_type,
+        interval_days=task_data.interval_days,
+        people_required=task_data.people_required,
     )
 
     db.add(new_task)
     db.flush()  # Get task.id before adding assignments
 
-    # Add assignments
-    if assigned_user_ids:
-        for user_id in assigned_user_ids:
-            db.execute(
-                task_assignments.insert().values(
-                    task_id=new_task.id,
-                    user_id=user_id
-                )
-            )
+    write_assignments(db, new_task.id, assigned_user_ids)
 
     db.commit()
     db.refresh(new_task)
@@ -222,7 +256,9 @@ def get_task(
     responses={
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
-        404: {"description": "Group not found / Task not found"}
+        404: {"description": "Group not found / Task not found"},
+        400: {"description": "Too few assigned users for people_required"},
+        422: {"description": "Schedule fields are inconsistent"}
     }
 )
 def update_task(
@@ -241,7 +277,7 @@ def update_task(
     Args:
         group_id: ID of the group
         task_id: ID of the task
-        task_data: Fields to update (name, emoji, category)
+        task_data: Fields to update (name, emoji, category, schedule fields)
         current_user: Authenticated user
         db: Database session
 
@@ -263,8 +299,27 @@ def update_task(
             detail="Task not found"
         )
 
-    # Update provided fields (exclude_unset=True skips None values)
+    # Only fields the client actually sent (exclude_unset=True)
     update_data = task_data.model_dump(exclude_unset=True)
+
+    # Switching to one-off clears the interval unless one was sent
+    if update_data.get("schedule_type") == "one_off":
+        update_data.setdefault("interval_days", None)
+
+    # Check the schedule as it will be after the update
+    schedule_type = update_data.get("schedule_type", task.schedule_type)
+    interval_days = update_data.get("interval_days", task.interval_days)
+    try:
+        check_schedule(schedule_type, interval_days)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e)
+        )
+
+    if "people_required" in update_data:
+        check_enough_assignees(update_data["people_required"], len(task.assigned_users))
+
     for field, value in update_data.items():
         setattr(task, field, value)
 
@@ -281,7 +336,7 @@ def update_task(
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
         404: {"description": "Group not found / Task not found"},
-        400: {"description": "Assigned user IDs are not members of this group"}
+        400: {"description": "Assigned user IDs are not members of this group / Too few assigned users"}
     }
 )
 def update_task_assignments(
@@ -295,7 +350,8 @@ def update_task_assignments(
     Update which users are assigned to a task.
 
     Any member can update task assignments. This completely replaces
-    existing assignments with the new list.
+    existing assignments with the new list, whose order becomes the
+    rotation order. At least people_required users must be assigned.
 
     Args:
         group_id: ID of the group
@@ -335,20 +391,14 @@ def update_task_assignments(
                 detail=f"Users {list(invalid_ids)} are not members of this group"
             )
 
+    check_enough_assignees(task.people_required, len(assigned_user_ids))
+
     # Delete all existing assignments
     db.execute(
         delete(task_assignments).where(task_assignments.c.task_id == task_id)
     )
 
-    # Add new assignments
-    if assigned_user_ids:
-        for user_id in assigned_user_ids:
-            db.execute(
-                task_assignments.insert().values(
-                    task_id=task_id,
-                    user_id=user_id
-                )
-            )
+    write_assignments(db, task_id, assigned_user_ids)
 
     db.commit()
     db.refresh(task)

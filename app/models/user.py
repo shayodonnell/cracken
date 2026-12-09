@@ -29,5 +29,6 @@ class User(Base):
     assigned_tasks = relationship(
         "Task",
         secondary="task_assignments",  # Reference by string to avoid circular import
-        back_populates="assigned_users"
+        back_populates="assigned_users",
+        viewonly=True,  # Written via task_assignments directly (see Task.assigned_users)
     )
