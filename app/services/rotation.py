@@ -5,12 +5,13 @@ so they are easy to test. The functions below them read and write turns.
 """
 
 from datetime import datetime, timedelta
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Sequence, Tuple
 
 from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.models.completion import Completion
+from app.models.owed_turn import OwedTurn
 from app.models.task import Task, SCHEDULE_RECURRING
 from app.models.task_instance import TaskInstance, INSTANCE_DONE
 from app.models.user import User
@@ -74,6 +75,60 @@ def next_due_date(
     return next_due
 
 
+def pair_covers(responsible: Sequence[int], done_by: Sequence[int]) -> List[Tuple[int, int]]:
+    """
+    Pair up who was covered for with who covered, as (owed_by, owed_to).
+
+    Covered = responsible but didn't do it. Coverers = did it but weren't
+    responsible. They are paired in the order given; anyone left over
+    on either side is not paired (an extra helper isn't owed a turn, and
+    one coverer only does one person's share).
+
+    Example: responsible [A, C], done by [A, B] -> [(C, B)]
+    """
+    responsible = list(dict.fromkeys(responsible))
+    done_by = list(dict.fromkeys(done_by))
+    covered = [user_id for user_id in responsible if user_id not in done_by]
+    coverers = [user_id for user_id in done_by if user_id not in responsible]
+    return list(zip(covered, coverers))
+
+
+def apply_owed_turns(
+    responsible: Sequence[int],
+    debts: Sequence[Tuple[int, int]],
+) -> Tuple[List[int], List[int]]:
+    """
+    Swap people owed a turn for the people who owe them.
+
+    Args:
+        responsible: Who the rotation puts on the turn
+        debts: (owed_by, owed_to) pairs, oldest first
+
+    Returns:
+        The people on the turn after swaps, and the indexes of the
+        debts that were paid (so they can be deleted).
+
+    A debt is paid when the person owed is on the turn and the person
+    who owes isn't. Each place on the turn is swapped at most once,
+    so someone swapped in is never swapped out again.
+
+    Example: responsible [B, A], debts [(C, B)] -> ([C, A], [0])
+    """
+    turn = list(responsible)
+    swapped = [False] * len(turn)
+    paid = []
+    for index, (owed_by, owed_to) in enumerate(debts):
+        if owed_to not in turn or owed_by in turn:
+            continue
+        place = turn.index(owed_to)
+        if swapped[place]:
+            continue
+        turn[place] = owed_by
+        swapped[place] = True
+        paid.append(index)
+    return turn, paid
+
+
 # --- Database functions ---
 
 def open_turn(
@@ -83,8 +138,13 @@ def open_turn(
     rotation_start: int,
     due_at: Optional[datetime],
 ) -> TaskInstance:
-    """Create a new open turn for a task, starting at `rotation_start`."""
+    """
+    Create a new open turn for a task, starting at `rotation_start`.
+
+    Turns owed on the task are paid back here: see apply_owed_turns.
+    """
     user_ids = responsible_for_turn(rotation, rotation_start, task.people_required)
+    user_ids = settle_owed_turns(db, task, rotation, user_ids)
     users = db.query(User).filter(User.id.in_(user_ids)).all() if user_ids else []
 
     instance = TaskInstance(
@@ -95,6 +155,66 @@ def open_turn(
     )
     db.add(instance)
     return instance
+
+
+def settle_owed_turns(
+    db: Session,
+    task: Task,
+    rotation: List[int],
+    responsible: List[int],
+) -> List[int]:
+    """
+    Apply a task's owed turns to the people about to be put on a turn.
+
+    Deletes the debts that are paid, and any debt involving someone who
+    is no longer in the rotation. Returns who is on the turn after swaps.
+    """
+    debts = (
+        db.query(OwedTurn)
+        .filter(OwedTurn.task_id == task.id)
+        .order_by(OwedTurn.created_at, OwedTurn.id)
+        .all()
+    )
+    in_rotation = set(rotation)
+    live = []
+    for debt in debts:
+        if debt.owed_by_id in in_rotation and debt.owed_to_id in in_rotation:
+            live.append(debt)
+        else:
+            db.delete(debt)
+
+    turn, paid = apply_owed_turns(responsible, [(d.owed_by_id, d.owed_to_id) for d in live])
+    for index in paid:
+        db.delete(live[index])
+    return turn
+
+
+def record_owed_turn(db: Session, task: Task, owed_by_id: int, owed_to_id: int) -> None:
+    """
+    Record that owed_by owes owed_to a turn.
+
+    If owed_to already owes owed_by a turn, the two cancel out: that
+    older debt is deleted instead of adding a new one.
+    """
+    opposite = (
+        db.query(OwedTurn)
+        .filter(
+            OwedTurn.task_id == task.id,
+            OwedTurn.owed_by_id == owed_to_id,
+            OwedTurn.owed_to_id == owed_by_id,
+        )
+        .order_by(OwedTurn.created_at, OwedTurn.id)
+        .first()
+    )
+    if opposite is not None:
+        db.delete(opposite)
+    else:
+        db.add(OwedTurn(
+            task_id=task.id,
+            owed_by_id=owed_by_id,
+            owed_to_id=owed_to_id,
+            created_at=clock.utcnow(),
+        ))
 
 
 def complete_turn(
@@ -136,6 +256,16 @@ def complete_turn(
 
     if task.schedule_type == SCHEDULE_RECURRING:
         rotation = [user.id for user in task.assigned_users]
+
+        # Whoever covered is owed a turn by whoever they covered for
+        responsible = sorted(
+            (user.id for user in instance.assignees),
+            key=lambda user_id: rotation.index(user_id) if user_id in rotation else len(rotation),
+        )
+        for owed_by_id, owed_to_id in pair_covers(responsible, done_by_ids):
+            record_owed_turn(db, task, owed_by_id, owed_to_id)
+        db.flush()
+
         open_turn(
             db,
             task,
