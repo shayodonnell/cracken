@@ -18,7 +18,7 @@ if config.config_file_name is not None:
 from app.config import settings
 from app.database import Base
 # Import all models so Alembic can detect them
-from app.models import user, group, task, completion
+from app.models import user, group, task, task_instance, completion
 
 # Set target metadata for autogenerate support
 target_metadata = Base.metadata

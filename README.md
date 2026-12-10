@@ -162,6 +162,29 @@ PROJECT_NAME=Cracken API
 DEBUG=True
 ```
 
+## Running Tests
+
+Tests run against a separate `cracken_test` database on the same PostgreSQL server,
+so they never touch your dev data. Its schema is wiped and rebuilt from the
+migrations at the start of each run.
+
+1. **Install dev dependencies**
+   ```bash
+   pip install -r requirements-dev.txt
+   ```
+
+2. **Create the test database** (once, with the Docker database running)
+   ```bash
+   docker exec cracken_postgres createdb -U cracken_user cracken_test
+   ```
+
+3. **Run the tests**
+   ```bash
+   pytest
+   ```
+
+To use a different database, set `TEST_DATABASE_URL`.
+
 ## Development
 
 The server runs with auto-reload enabled, so code changes will automatically restart the server.

@@ -63,6 +63,18 @@ class Task(Base):
     # One-to-many with completions
     completions = relationship("Completion", back_populates="task", cascade="all, delete-orphan")
 
+    # One-to-many with turns (task instances)
+    instances = relationship("TaskInstance", back_populates="task", cascade="all, delete-orphan")
+
+    # The current open turn, if any
+    open_instance = relationship(
+        "TaskInstance",
+        primaryjoin="and_(Task.id == TaskInstance.task_id, TaskInstance.status == 'open')",
+        uselist=False,
+        viewonly=True,
+        lazy="selectin",
+    )
+
     # Many-to-many with users (assigned users), in rotation order
     assigned_users = relationship(
         "User",
