@@ -93,6 +93,13 @@ class TurnResponse(BaseModel):
     is_overdue: bool
 
 
+class OwedTurnResponse(BaseModel):
+    """A turn one member owes another on this task, after being covered for."""
+    owed_by_user_id: int
+    owed_to_user_id: int
+    created_at: datetime
+
+
 class TaskResponse(TaskBase):
     """Schema for task responses."""
     id: int
@@ -105,6 +112,8 @@ class TaskResponse(TaskBase):
     assigned_user_ids: List[int] = []  # In rotation order
     # The open turn, or None if there isn't one (e.g. a finished one-off task)
     current_turn: Optional[TurnResponse] = None
+    # Turns owed after covers, oldest first (paid back oldest first)
+    owed_turns: List[OwedTurnResponse] = []
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -142,6 +151,15 @@ class TaskResponse(TaskBase):
                     ),
                     'is_overdue': instance.due_at is not None and instance.due_at < clock.utcnow(),
                 }
+
+            result['owed_turns'] = [
+                {
+                    'owed_by_user_id': debt.owed_by_id,
+                    'owed_to_user_id': debt.owed_to_id,
+                    'created_at': debt.created_at,
+                }
+                for debt in getattr(data, 'owed_turns', [])
+            ]
 
             return result
 

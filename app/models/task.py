@@ -66,6 +66,15 @@ class Task(Base):
     # One-to-many with turns (task instances)
     instances = relationship("TaskInstance", back_populates="task", cascade="all, delete-orphan")
 
+    # Turns owed between members after covers, oldest first
+    owed_turns = relationship(
+        "OwedTurn",
+        back_populates="task",
+        order_by="(OwedTurn.created_at, OwedTurn.id)",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
     # The current open turn, if any
     open_instance = relationship(
         "TaskInstance",
