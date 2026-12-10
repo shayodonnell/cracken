@@ -115,3 +115,11 @@ class TestApplyOwedTurns:
     def test_swapped_in_person_is_not_swapped_out(self):
         # B is swapped in for A; B's own debt to C can't move B off again
         assert apply_owed_turns([A], [(B, A), (C, B)]) == ([B], [0])
+
+
+class TestNudgeRules:
+    def test_cooldown(self):
+        from app.services.nudges import cooldown_remaining
+        assert cooldown_remaining(None, TUESDAY) is None
+        assert cooldown_remaining(TUESDAY, TUESDAY + timedelta(hours=1)) == timedelta(hours=23)
+        assert cooldown_remaining(TUESDAY, TUESDAY + timedelta(hours=24)) is None
