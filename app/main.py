@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI
 
-from app.api.v1 import auth, groups, tasks, completions
+from app.api.v1 import auth, groups, tasks, completions, nudges
 from app.config import settings
 
 # Create FastAPI application instance
@@ -34,6 +34,18 @@ app.include_router(
     completions.router,
     prefix=f"{settings.API_V1_PREFIX}/groups/{{group_id}}/completions",
     tags=["Completions"]
+)
+
+app.include_router(
+    nudges.task_router,
+    prefix=f"{settings.API_V1_PREFIX}/groups/{{group_id}}/tasks",
+    tags=["Nudges"]
+)
+
+app.include_router(
+    nudges.router,
+    prefix=f"{settings.API_V1_PREFIX}/groups/{{group_id}}/nudges",
+    tags=["Nudges"]
 )
 
 
