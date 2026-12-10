@@ -23,7 +23,7 @@ class User(Base):
     groups = relationship("Group", secondary="group_members", back_populates="members")
 
     # One-to-many with completions
-    completions = relationship("Completion", back_populates="user")
+    logged_completions = relationship("Completion", back_populates="logged_by")
 
     # Many-to-many with tasks (assigned tasks)
     assigned_tasks = relationship(

@@ -2,18 +2,63 @@
 
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session, joinedload
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.api.deps import get_current_user, get_current_group_member
 from app.database import get_db
 from app.models.completion import Completion
 from app.models.task import Task
+from app.models.task_instance import TaskInstance, INSTANCE_OPEN
 from app.models.group import Group
 from app.models.user import User
-from app.schemas.completion import CompletionResponse, CompletionWithUser
+from app.schemas.completion import (
+    CompletionCreate, CompletionResponse, CompletionLogEntry, UserSummary,
+)
+from app.services.rotation import complete_turn
 
 router = APIRouter()
+
+
+def to_response(completion: Completion) -> CompletionResponse:
+    """Build the response for a newly logged completion."""
+    return CompletionResponse(
+        id=completion.id,
+        task_id=completion.task_id,
+        instance_id=completion.instance_id,
+        group_id=completion.group_id,
+        logged_by_id=completion.logged_by_id,
+        done_by_ids=sorted(user.id for user in completion.done_by),
+        completed_at=completion.completed_at,
+    )
+
+
+def to_log_entry(completion: Completion) -> CompletionLogEntry:
+    """Build a logbook entry from a completion (with its relationships loaded)."""
+    instance = completion.instance
+    return CompletionLogEntry(
+        id=completion.id,
+        task_id=completion.task_id,
+        task_name=completion.task.name,
+        instance_id=completion.instance_id,
+        due_at=instance.due_at if instance else None,
+        completed_at=completion.completed_at,
+        logged_by=UserSummary.model_validate(completion.logged_by),
+        done_by=[UserSummary.model_validate(u) for u in sorted(completion.done_by, key=lambda u: u.id)],
+        responsible=[
+            UserSummary.model_validate(u)
+            for u in sorted(instance.assignees, key=lambda u: u.id)
+        ] if instance else [],
+    )
+
+
+def logbook_query(db: Session, group_id: int):
+    """Base query for logbook entries, loading everything to_log_entry needs."""
+    return db.query(Completion).options(
+        joinedload(Completion.logged_by),
+        joinedload(Completion.task),
+        selectinload(Completion.instance).selectinload(TaskInstance.assignees),
+    ).filter(Completion.group_id == group_id)
 
 
 @router.post(
@@ -24,26 +69,34 @@ router = APIRouter()
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
         404: {"description": "Group not found / Task not found"},
-        400: {"description": "Cannot complete an inactive task"}
+        400: {"description": "Cannot complete an inactive task / done_by_ids contains non-members"},
+        409: {"description": "Task has no open turn (e.g. a one-off task that is already done)"}
     }
 )
 def mark_task_complete(
     group_id: int,
     task_id: int,
-    _group: Group = Depends(get_current_group_member),
+    data: Optional[CompletionCreate] = Body(None),
+    group: Group = Depends(get_current_group_member),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
-    Mark a task as complete by the current user.
+    Log the current turn of a task as done.
 
-    Creates a completion record tracking that the authenticated user
-    completed the specified task. The task must exist, belong to the
-    specified group, and be active.
+    Any member of the group can log it, not just the people responsible:
+    - By default, the person logging it is recorded as having done it
+      (e.g. they did it themselves, or covered for someone).
+    - Set done_by_ids to log it on someone else's behalf.
+
+    For recurring tasks, the next turn is created straight away, with the
+    next people in the rotation. next_due_from chooses whether its due
+    date follows the original schedule (default) or counts from now.
 
     Args:
         group_id: ID of the group
         task_id: ID of the task to mark complete
+        data: Optional done_by_ids and next_due_from
         group: Group object (verified via dependency)
         current_user: Authenticated user
         db: Database session
@@ -52,9 +105,12 @@ def mark_task_complete(
         Created completion record
 
     Raises:
-        HTTPException: 404 if task not found, 400 if task is inactive,
+        HTTPException: 404 if task not found, 400 if task is inactive or
+                      done_by_ids has non-members, 409 if no open turn,
                       403 if not a group member
     """
+    data = data or CompletionCreate()
+
     # Get task and validate it belongs to the group
     task = db.query(Task).filter(
         Task.id == task_id,
@@ -74,23 +130,45 @@ def mark_task_complete(
             detail="Cannot complete an inactive task"
         )
 
-    # Create completion record
-    completion = Completion(
-        task_id=task_id,
-        user_id=current_user.id,
-        group_id=group_id  # Denormalized for query performance
+    # Who did it: everyone listed must be in the group
+    done_by_ids = data.done_by_ids or [current_user.id]
+    invalid_ids = set(done_by_ids) - {member.id for member in group.members}
+    if invalid_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Users {sorted(invalid_ids)} are not members of this group"
+        )
+
+    # Lock the open turn, so two people logging at once can't both complete it
+    instance = db.query(TaskInstance).filter(
+        TaskInstance.task_id == task_id,
+        TaskInstance.status == INSTANCE_OPEN
+    ).with_for_update().first()
+
+    if not instance:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Task has no open turn to complete"
+        )
+
+    completion = complete_turn(
+        db,
+        task,
+        instance,
+        logged_by_id=current_user.id,
+        done_by_ids=done_by_ids,
+        next_due_from=data.next_due_from,
     )
 
-    db.add(completion)
     db.commit()
     db.refresh(completion)
 
-    return completion
+    return to_response(completion)
 
 
 @router.get(
     "",
-    response_model=List[CompletionWithUser],
+    response_model=List[CompletionLogEntry],
     responses={
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
@@ -100,70 +178,53 @@ def mark_task_complete(
 def list_group_completions(
     group_id: int,
     task_id: Optional[int] = Query(None, description="Filter by specific task"),
-    user_id: Optional[int] = Query(None, description="Filter by specific user"),
+    user_id: Optional[int] = Query(None, description="Filter by who did it"),
     skip: int = Query(0, ge=0, description="Number of records to skip"),
     limit: int = Query(50, ge=1, le=100, description="Max number of records to return"),
     _group: Group = Depends(get_current_group_member),
     db: Session = Depends(get_db)
 ):
     """
-    List all completions in a group with optional filters.
+    The group's logbook: completions, most recent first.
 
-    Returns completions ordered by most recent first. Supports filtering
-    by task or user, and pagination via skip/limit parameters.
+    Supports filtering by task or by who did it, and pagination via
+    skip/limit parameters.
 
     Args:
         group_id: ID of the group
         task_id: Optional filter by specific task
-        user_id: Optional filter by specific user
+        user_id: Optional filter by a user who did it
         skip: Number of records to skip (for pagination)
         limit: Max records to return (max 100)
         group: Group object (verified via dependency)
         db: Database session
 
     Returns:
-        List of completions with user information
+        List of logbook entries
 
     Raises:
         HTTPException: 403 if not a group member
     """
-    # Build base query with eager loading of user data
-    query = db.query(Completion).options(
-        joinedload(Completion.user)
-    ).filter(Completion.group_id == group_id)
+    query = logbook_query(db, group_id)
 
     # Apply optional filters
     if task_id is not None:
         query = query.filter(Completion.task_id == task_id)
 
     if user_id is not None:
-        query = query.filter(Completion.user_id == user_id)
+        query = query.filter(Completion.done_by.any(User.id == user_id))
 
     # Order by most recent first and apply pagination
     completions = query.order_by(
-        Completion.completed_at.desc()
+        Completion.completed_at.desc(), Completion.id.desc()
     ).offset(skip).limit(limit).all()
 
-    # Construct response with user data
-    completions_with_users = [
-        CompletionWithUser(
-            id=c.id,
-            task_id=c.task_id,
-            user_id=c.user_id,
-            group_id=c.group_id,
-            completed_at=c.completed_at,
-            user_name=c.user.name,
-            user_email=c.user.email
-        )
-        for c in completions
-    ]
-
-    return completions_with_users
+    return [to_log_entry(c) for c in completions]
 
 
 @router.get(
     "/tasks/{task_id}",
-    response_model=List[CompletionWithUser],
+    response_model=List[CompletionLogEntry],
     responses={
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
@@ -178,11 +239,7 @@ def get_task_completion_history(
     db: Session = Depends(get_db)
 ):
     """
-    Get completion history for a specific task.
-
-    Returns the most recent completions for a task, showing who completed
-    it and when. Useful for viewing rotation history and determining whose
-    turn it is next.
+    Get completion history for a specific task, most recent first.
 
     Args:
         group_id: ID of the group
@@ -192,7 +249,7 @@ def get_task_completion_history(
         db: Database session
 
     Returns:
-        List of completions with user information, ordered by most recent
+        List of logbook entries for the task
 
     Raises:
         HTTPException: 404 if task not found, 403 if not a group member
@@ -209,28 +266,10 @@ def get_task_completion_history(
             detail="Task not found"
         )
 
-    # Get completions with user data
-    completions = db.query(Completion).options(
-        joinedload(Completion.user)
-    ).filter(
-        Completion.task_id == task_id,
-        Completion.group_id == group_id
+    completions = logbook_query(db, group_id).filter(
+        Completion.task_id == task_id
     ).order_by(
-        Completion.completed_at.desc()
+        Completion.completed_at.desc(), Completion.id.desc()
     ).limit(limit).all()
 
-    # Construct response with user data
-    completions_with_users = [
-        CompletionWithUser(
-            id=c.id,
-            task_id=c.task_id,
-            user_id=c.user_id,
-            group_id=c.group_id,
-            completed_at=c.completed_at,
-            user_name=c.user.name,
-            user_email=c.user.email
-        )
-        for c in completions
-    ]
-
-    return completions_with_users
+    return [to_log_entry(c) for c in completions]

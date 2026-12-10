@@ -5,6 +5,8 @@ from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core import clock
+
 ScheduleType = Literal["one_off", "recurring"]
 
 
@@ -38,12 +40,22 @@ class TaskCreate(TaskBase):
     schedule_type: ScheduleType = "one_off"
     interval_days: Optional[int] = Field(None, ge=1)
     people_required: int = Field(1, ge=1)
+    # When the first turn is due. Required for recurring tasks,
+    # optional for one-off tasks. Times without a timezone are taken as UTC.
+    due_at: Optional[datetime] = None
 
     _unique_ids = field_validator("assigned_user_ids")(check_unique_ids)
+
+    @field_validator("due_at")
+    @classmethod
+    def due_at_to_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+        return clock.to_naive_utc(value) if value is not None else None
 
     @model_validator(mode="after")
     def validate_schedule(self) -> "TaskCreate":
         check_schedule(self.schedule_type, self.interval_days)
+        if self.schedule_type == "recurring" and self.due_at is None:
+            raise ValueError("due_at is required for a recurring task")
         return self
 
 
@@ -67,6 +79,20 @@ class TaskUpdate(BaseModel):
         return value
 
 
+def in_rotation_order(user_ids: List[int], rotation: List[int]) -> List[int]:
+    """Sort user IDs by their place in the rotation (anyone not in it goes last)."""
+    place = {user_id: i for i, user_id in enumerate(rotation)}
+    return sorted(user_ids, key=lambda user_id: (place.get(user_id, len(rotation)), user_id))
+
+
+class TurnResponse(BaseModel):
+    """The current open turn of a task."""
+    instance_id: int
+    due_at: Optional[datetime] = None
+    responsible_user_ids: List[int]
+    is_overdue: bool
+
+
 class TaskResponse(TaskBase):
     """Schema for task responses."""
     id: int
@@ -77,6 +103,8 @@ class TaskResponse(TaskBase):
     interval_days: Optional[int] = None
     people_required: int
     assigned_user_ids: List[int] = []  # In rotation order
+    # The open turn, or None if there isn't one (e.g. a finished one-off task)
+    current_turn: Optional[TurnResponse] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -101,6 +129,19 @@ class TaskResponse(TaskBase):
             # Extract assigned user IDs
             assigned_users = getattr(data, 'assigned_users', [])
             result['assigned_user_ids'] = [user.id for user in assigned_users]
+
+            # Current open turn
+            instance = getattr(data, 'open_instance', None)
+            if instance is not None:
+                result['current_turn'] = {
+                    'instance_id': instance.id,
+                    'due_at': instance.due_at,
+                    'responsible_user_ids': in_rotation_order(
+                        [user.id for user in instance.assignees],
+                        result['assigned_user_ids'],
+                    ),
+                    'is_overdue': instance.due_at is not None and instance.due_at < clock.utcnow(),
+                }
 
             return result
 

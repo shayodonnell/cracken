@@ -1,6 +1,6 @@
 """Task management endpoints."""
 
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, select
@@ -9,11 +9,13 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_current_group_member
 from app.database import get_db
 from app.models.task import Task, task_assignments
+from app.models.task_instance import TaskInstance, INSTANCE_OPEN
 from app.models.group import Group, group_members
 from app.models.user import User
 from app.schemas.task import (
     TaskCreate, TaskUpdate, TaskResponse, TaskAssignmentUpdate, check_schedule,
 )
+from app.services.rotation import open_turn
 
 router = APIRouter()
 
@@ -103,6 +105,10 @@ def create_task(
     assign to specific members only; their order is the rotation order.
     At least people_required users must be assigned.
 
+    The task's first turn is created straight away, with the first
+    people_required users in the rotation responsible. due_at is when
+    that turn is due (required for recurring tasks).
+
     Args:
         group_id: ID of the group
         task_data: Task creation data (name, emoji, category, assigned_user_ids)
@@ -153,6 +159,8 @@ def create_task(
 
     write_assignments(db, new_task.id, assigned_user_ids)
 
+    open_turn(db, new_task, assigned_user_ids, rotation_start=0, due_at=task_data.due_at)
+
     db.commit()
     db.refresh(new_task)
 
@@ -171,6 +179,10 @@ def create_task(
 def list_tasks(
     group_id: int,
     include_inactive: bool = Query(False, description="Include soft-deleted tasks"),
+    open_only: bool = Query(False, description="Only tasks with an open turn (the to-do list)"),
+    responsible_user_id: Optional[int] = Query(
+        None, description="Only tasks whose open turn this user is responsible for"
+    ),
     group: Group = Depends(get_current_group_member),
     db: Session = Depends(get_db)
 ):
@@ -178,7 +190,9 @@ def list_tasks(
     List all tasks in a group.
 
     By default, only active tasks are returned. Use include_inactive=true
-    to also see soft-deleted tasks.
+    to also see soft-deleted tasks. Use open_only=true for the to-do list
+    (finished one-off tasks drop out), and responsible_user_id to see
+    whose turn it is.
 
     Args:
         group_id: ID of the group
@@ -198,6 +212,15 @@ def list_tasks(
     # Filter by active status
     if not include_inactive:
         query = query.filter(Task.is_active == True)
+
+    if open_only:
+        query = query.filter(Task.instances.any(TaskInstance.status == INSTANCE_OPEN))
+
+    if responsible_user_id is not None:
+        query = query.filter(Task.instances.any(
+            (TaskInstance.status == INSTANCE_OPEN)
+            & TaskInstance.assignees.any(User.id == responsible_user_id)
+        ))
 
     # Order by created date (newest first)
     tasks = query.order_by(Task.created_at.desc()).all()
@@ -456,8 +479,10 @@ def delete_task(
             detail="Task not found"
         )
 
-    # Soft delete
+    # Soft delete. The open turn goes too, as nobody needs to do it now.
     task.is_active = False
+    if task.open_instance is not None:
+        db.delete(task.open_instance)
     db.commit()
 
     return None
