@@ -1,19 +1,21 @@
 """Task management endpoints."""
 
-from typing import List, Optional
-
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_current_group_member
+from app.api.deps import get_current_group_member, get_current_user
 from app.database import get_db
-from app.models.task import Task, task_assignments
-from app.models.task_instance import TaskInstance, INSTANCE_OPEN
 from app.models.group import Group, group_members
+from app.models.task import Task, task_assignments
+from app.models.task_instance import INSTANCE_OPEN, TaskInstance
 from app.models.user import User
 from app.schemas.task import (
-    TaskCreate, TaskUpdate, TaskResponse, TaskAssignmentUpdate, check_schedule,
+    TaskAssignmentUpdate,
+    TaskCreate,
+    TaskResponse,
+    TaskUpdate,
+    check_schedule,
 )
 from app.services.rotation import open_turn
 
@@ -37,7 +39,7 @@ def check_enough_assignees(people_required: int, assignee_count: int) -> None:
         )
 
 
-def write_assignments(db: Session, task_id: int, user_ids: List[int]) -> None:
+def write_assignments(db: Session, task_id: int, user_ids: list[int]) -> None:
     """
     Insert assignments for a task, using list order as rotation order.
 
@@ -67,15 +69,14 @@ def verify_admin_role(group_id: int, user_id: int, db: Session) -> None:
     """
     role = db.execute(
         select(group_members.c.role).where(
-            group_members.c.group_id == group_id,
-            group_members.c.user_id == user_id
+            group_members.c.group_id == group_id, group_members.c.user_id == user_id
         )
     ).scalar()
 
     if role != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only group admins can perform this action"
+            detail="Only group admins can perform this action",
         )
 
 
@@ -87,15 +88,17 @@ def verify_admin_role(group_id: int, user_id: int, db: Session) -> None:
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
         404: {"description": "Group not found"},
-        400: {"description": "Assigned user IDs are not members of this group / Too few assigned users"}
-    }
+        400: {
+            "description": "Assigned user IDs are not members of this group / Too few assigned users"
+        },
+    },
 )
 def create_task(
     group_id: int,
     task_data: TaskCreate,
     group: Group = Depends(get_current_group_member),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     Create a new task in a group.
@@ -138,7 +141,7 @@ def create_task(
         if invalid_ids:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Users {list(invalid_ids)} are not members of this group"
+                detail=f"Users {list(invalid_ids)} are not members of this group",
             )
 
     check_enough_assignees(task_data.people_required, len(assigned_user_ids))
@@ -159,7 +162,9 @@ def create_task(
 
     write_assignments(db, new_task.id, assigned_user_ids)
 
-    open_turn(db, new_task, assigned_user_ids, rotation_start=0, due_at=task_data.due_at)
+    open_turn(
+        db, new_task, assigned_user_ids, rotation_start=0, due_at=task_data.due_at
+    )
 
     db.commit()
     db.refresh(new_task)
@@ -169,22 +174,24 @@ def create_task(
 
 @router.get(
     "",
-    response_model=List[TaskResponse],
+    response_model=list[TaskResponse],
     responses={
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
-        404: {"description": "Group not found"}
-    }
+        404: {"description": "Group not found"},
+    },
 )
 def list_tasks(
     group_id: int,
     include_inactive: bool = Query(False, description="Include soft-deleted tasks"),
-    open_only: bool = Query(False, description="Only tasks with an open turn (the to-do list)"),
-    responsible_user_id: Optional[int] = Query(
+    open_only: bool = Query(
+        False, description="Only tasks with an open turn (the to-do list)"
+    ),
+    responsible_user_id: int | None = Query(
         None, description="Only tasks whose open turn this user is responsible for"
     ),
     group: Group = Depends(get_current_group_member),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     List all tasks in a group.
@@ -211,16 +218,18 @@ def list_tasks(
 
     # Filter by active status
     if not include_inactive:
-        query = query.filter(Task.is_active == True)
+        query = query.filter(Task.is_active.is_(True))
 
     if open_only:
         query = query.filter(Task.instances.any(TaskInstance.status == INSTANCE_OPEN))
 
     if responsible_user_id is not None:
-        query = query.filter(Task.instances.any(
-            (TaskInstance.status == INSTANCE_OPEN)
-            & TaskInstance.assignees.any(User.id == responsible_user_id)
-        ))
+        query = query.filter(
+            Task.instances.any(
+                (TaskInstance.status == INSTANCE_OPEN)
+                & TaskInstance.assignees.any(User.id == responsible_user_id)
+            )
+        )
 
     # Order by created date (newest first)
     tasks = query.order_by(Task.created_at.desc()).all()
@@ -234,14 +243,14 @@ def list_tasks(
     responses={
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
-        404: {"description": "Group not found / Task not found"}
-    }
+        404: {"description": "Group not found / Task not found"},
+    },
 )
 def get_task(
     group_id: int,
     task_id: int,
     group: Group = Depends(get_current_group_member),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     Get details of a specific task.
@@ -259,15 +268,11 @@ def get_task(
         HTTPException: 404 if group/task not found, 403 if not a member
     """
     # Get task
-    task = db.query(Task).filter(
-        Task.id == task_id,
-        Task.group_id == group_id
-    ).first()
+    task = db.query(Task).filter(Task.id == task_id, Task.group_id == group_id).first()
 
     if not task:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Task not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Task not found"
         )
 
     return task
@@ -281,15 +286,15 @@ def get_task(
         403: {"description": "Not a member of this group"},
         404: {"description": "Group not found / Task not found"},
         400: {"description": "Too few assigned users for people_required"},
-        422: {"description": "Schedule fields are inconsistent"}
-    }
+        422: {"description": "Schedule fields are inconsistent"},
+    },
 )
 def update_task(
     group_id: int,
     task_id: int,
     task_data: TaskUpdate,
     group: Group = Depends(get_current_group_member),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     Update a task's details.
@@ -311,15 +316,11 @@ def update_task(
         HTTPException: 404 if group/task not found, 403 if not a member
     """
     # Get task
-    task = db.query(Task).filter(
-        Task.id == task_id,
-        Task.group_id == group_id
-    ).first()
+    task = db.query(Task).filter(Task.id == task_id, Task.group_id == group_id).first()
 
     if not task:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Task not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Task not found"
         )
 
     # Only fields the client actually sent (exclude_unset=True)
@@ -336,9 +337,8 @@ def update_task(
         check_schedule(schedule_type, interval_days)
     except ValueError as e:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(e)
-        )
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)
+        ) from e
 
     if "people_required" in update_data:
         check_enough_assignees(update_data["people_required"], len(task.assigned_users))
@@ -359,15 +359,17 @@ def update_task(
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
         404: {"description": "Group not found / Task not found"},
-        400: {"description": "Assigned user IDs are not members of this group / Too few assigned users"}
-    }
+        400: {
+            "description": "Assigned user IDs are not members of this group / Too few assigned users"
+        },
+    },
 )
 def update_task_assignments(
     group_id: int,
     task_id: int,
     assignment_data: TaskAssignmentUpdate,
     group: Group = Depends(get_current_group_member),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     Update which users are assigned to a task.
@@ -391,15 +393,11 @@ def update_task_assignments(
                       400 if assigned_user_ids contains non-members
     """
     # Get task
-    task = db.query(Task).filter(
-        Task.id == task_id,
-        Task.group_id == group_id
-    ).first()
+    task = db.query(Task).filter(Task.id == task_id, Task.group_id == group_id).first()
 
     if not task:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Task not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Task not found"
         )
 
     # Validate: all assigned users must be group members
@@ -411,15 +409,13 @@ def update_task_assignments(
         if invalid_ids:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Users {list(invalid_ids)} are not members of this group"
+                detail=f"Users {list(invalid_ids)} are not members of this group",
             )
 
     check_enough_assignees(task.people_required, len(assigned_user_ids))
 
     # Delete all existing assignments
-    db.execute(
-        delete(task_assignments).where(task_assignments.c.task_id == task_id)
-    )
+    db.execute(delete(task_assignments).where(task_assignments.c.task_id == task_id))
 
     write_assignments(db, task_id, assigned_user_ids)
 
@@ -434,16 +430,18 @@ def update_task_assignments(
     status_code=status.HTTP_204_NO_CONTENT,
     responses={
         401: {"description": "Could not validate credentials"},
-        403: {"description": "Not a member of this group / Only group admins can perform this action"},
-        404: {"description": "Group not found / Task not found"}
-    }
+        403: {
+            "description": "Not a member of this group / Only group admins can perform this action"
+        },
+        404: {"description": "Group not found / Task not found"},
+    },
 )
 def delete_task(
     group_id: int,
     task_id: int,
     group: Group = Depends(get_current_group_member),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     Soft delete a task.
@@ -468,15 +466,11 @@ def delete_task(
     verify_admin_role(group_id, current_user.id, db)
 
     # Get task
-    task = db.query(Task).filter(
-        Task.id == task_id,
-        Task.group_id == group_id
-    ).first()
+    task = db.query(Task).filter(Task.id == task_id, Task.group_id == group_id).first()
 
     if not task:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Task not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Task not found"
         )
 
     # Soft delete. The open turn goes too, as nobody needs to do it now.

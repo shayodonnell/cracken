@@ -1,7 +1,5 @@
 """FastAPI dependencies for authentication and database sessions."""
 
-from typing import Generator
-
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError
@@ -9,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.core.security import decode_token
 from app.database import get_db
-from app.models.user import User
 from app.models.group import Group
+from app.models.user import User
 
 # OAuth2 scheme for token authentication
 # tokenUrl points to the login endpoint
@@ -18,8 +16,7 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/v1/auth/login")
 
 
 def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db: Session = Depends(get_db)
+    token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)
 ) -> User:
     """
     Dependency that decodes JWT token and returns the current user.
@@ -52,7 +49,7 @@ def get_current_user(
         user_id = int(user_id_str)
 
     except (JWTError, ValueError, TypeError):
-        raise credentials_exception
+        raise credentials_exception from None
 
     # Fetch user from database
     user = db.query(User).filter(User.id == user_id).first()
@@ -61,6 +58,7 @@ def get_current_user(
         raise credentials_exception
 
     return user
+
 
 def get_current_group_member(
     group_id: int,
@@ -74,16 +72,13 @@ def get_current_group_member(
     group = db.query(Group).filter(Group.id == group_id).first()
     if not group:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Group not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Group not found"
         )
-    
+
     # Check if user is in the group's members list
     if current_user not in group.members:
         raise HTTPException(
-        status_code=status.HTTP_403_FORBIDDEN,
-        detail="Not a member of this group"
-    )
+            status_code=status.HTTP_403_FORBIDDEN, detail="Not a member of this group"
+        )
 
     return group
-

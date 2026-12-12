@@ -43,5 +43,13 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
+      # Fail fast on style problems before running the slower tests.
+      # --output-format=github shows errors inline on the PR's diff.
+      - name: Lint (ruff check)
+        run: ruff check --output-format=github .
+
+      - name: Check formatting (ruff format)
+        run: ruff format --check --diff .
+
       - name: Run tests
         run: pytest

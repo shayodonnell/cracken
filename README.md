@@ -190,6 +190,19 @@ To use a different database, set `TEST_DATABASE_URL`.
 GitHub Actions runs the same tests on every pull request and every push to `main`
 (see `.github/workflows/ci.yml`), against its own throwaway PostgreSQL server.
 
+## Linting and Formatting
+
+The code is linted and formatted with [Ruff](https://docs.astral.sh/ruff/)
+(installed by `requirements-dev.txt`, configured in `ruff.toml`).
+
+```bash
+ruff check --fix .   # find problems, and fix the ones Ruff can fix safely
+ruff format .        # reformat the code
+```
+
+CI runs `ruff check` and `ruff format --check`, so a pull request fails
+if either finds a problem.
+
 ## Development
 
 The server runs with auto-reload enabled, so code changes will automatically restart the server.

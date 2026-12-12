@@ -23,4 +23,4 @@ def generate_invite_code(length: int = 8) -> str:
         12
     """
     alphabet = string.ascii_uppercase + string.digits
-    return ''.join(secrets.choice(alphabet) for _ in range(length))
+    return "".join(secrets.choice(alphabet) for _ in range(length))

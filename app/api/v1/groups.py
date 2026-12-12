@@ -1,22 +1,16 @@
 """Group management endpoints."""
 
 from datetime import datetime
-from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select, insert, delete, update, func
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_current_group_member
+from app.api.deps import get_current_group_member, get_current_user
 from app.database import get_db
 from app.models.group import Group, group_members
 from app.models.user import User
-from app.schemas.group import (
-    GroupCreate,
-    GroupResponse,
-    GroupJoin,
-    GroupMemberResponse
-)
+from app.schemas.group import GroupCreate, GroupJoin, GroupMemberResponse, GroupResponse
 from app.utils.invite_code import generate_invite_code
 
 router = APIRouter()
@@ -25,9 +19,9 @@ router = APIRouter()
 def get_member_count(group_id: int, db: Session) -> int:
     """Get the number of members in a group."""
     count = db.execute(
-        select(func.count()).select_from(group_members).where(
-            group_members.c.group_id == group_id
-        )
+        select(func.count())
+        .select_from(group_members)
+        .where(group_members.c.group_id == group_id)
     ).scalar()
     return count or 0
 
@@ -49,7 +43,7 @@ def promote_oldest_member(group_id: int, exclude_user_id: int, db: Session) -> i
         select(group_members.c.user_id)
         .where(
             group_members.c.group_id == group_id,
-            group_members.c.user_id != exclude_user_id
+            group_members.c.user_id != exclude_user_id,
         )
         .order_by(group_members.c.joined_at.asc())
         .limit(1)
@@ -61,10 +55,7 @@ def promote_oldest_member(group_id: int, exclude_user_id: int, db: Session) -> i
     # Update role to admin
     db.execute(
         update(group_members)
-        .where(
-            group_members.c.group_id == group_id,
-            group_members.c.user_id == oldest
-        )
+        .where(group_members.c.group_id == group_id, group_members.c.user_id == oldest)
         .values(role="admin")
     )
 
@@ -82,13 +73,13 @@ def promote_oldest_member(group_id: int, exclude_user_id: int, db: Session) -> i
     status_code=status.HTTP_201_CREATED,
     responses={
         401: {"description": "Could not validate credentials"},
-        500: {"description": "Failed to generate unique invite code"}
-    }
+        500: {"description": "Failed to generate unique invite code"},
+    },
 )
 def create_group(
     group_data: GroupCreate,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     Create a new group.
@@ -122,14 +113,12 @@ def create_group(
         if attempt == max_attempts - 1:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to generate unique invite code"
+                detail="Failed to generate unique invite code",
             )
 
     # Create group
     new_group = Group(
-        name=group_data.name,
-        invite_code=invite_code,
-        created_by=current_user.id
+        name=group_data.name, invite_code=invite_code, created_by=current_user.id
     )
 
     db.add(new_group)
@@ -141,7 +130,7 @@ def create_group(
         user_id=current_user.id,
         group_id=new_group.id,
         joined_at=datetime.utcnow(),
-        role="admin"
+        role="admin",
     )
     db.execute(stmt)
     db.commit()
@@ -150,15 +139,12 @@ def create_group(
 
 
 @router.get(
-    "", 
-    response_model=List[GroupResponse],
-    responses={
-        401: {"description": "Could not validate credentials"}
-    }
+    "",
+    response_model=list[GroupResponse],
+    responses={401: {"description": "Could not validate credentials"}},
 )
 def list_groups(
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ):
     """
     List all groups the current user is a member of.
@@ -171,28 +157,29 @@ def list_groups(
         List of groups the user belongs to
     """
     # Query groups where user is a member
-    groups = db.query(Group).join(
-        group_members
-    ).filter(
-        group_members.c.user_id == current_user.id
-    ).all()
+    groups = (
+        db.query(Group)
+        .join(group_members)
+        .filter(group_members.c.user_id == current_user.id)
+        .all()
+    )
 
     return groups
 
 
 @router.get(
-    "/{group_id}", 
+    "/{group_id}",
     response_model=GroupResponse,
     responses={
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
-        404: {"description": "Group not found"}
-    }
+        404: {"description": "Group not found"},
+    },
 )
 def get_group(
     group_id: int,
     group: Group = Depends(get_current_group_member),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     Get details of a specific group.
@@ -218,13 +205,13 @@ def get_group(
     responses={
         401: {"description": "Could not validate credentials"},
         404: {"description": "Invalid invite code"},
-        400: {"description": "You are already a member of this group"}
-    }
+        400: {"description": "You are already a member of this group"},
+    },
 )
 def join_group(
     join_data: GroupJoin,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     Join a group using an invite code.
@@ -241,28 +228,25 @@ def join_group(
         HTTPException: 404 if invite code invalid, 400 if already a member
     """
     # Find group by invite code
-    group = db.query(Group).filter(
-        Group.invite_code == join_data.invite_code
-    ).first()
+    group = db.query(Group).filter(Group.invite_code == join_data.invite_code).first()
 
     if not group:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Invalid invite code"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Invalid invite code"
         )
 
     # Check if already a member
     existing_membership = db.execute(
         select(group_members).where(
             group_members.c.group_id == group.id,
-            group_members.c.user_id == current_user.id
+            group_members.c.user_id == current_user.id,
         )
     ).first()
 
     if existing_membership:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You are already a member of this group"
+            detail="You are already a member of this group",
         )
 
     # Add user to group
@@ -270,7 +254,7 @@ def join_group(
         user_id=current_user.id,
         group_id=group.id,
         joined_at=datetime.utcnow(),
-        role="member"
+        role="member",
     )
     db.execute(stmt)
     db.commit()
@@ -283,17 +267,17 @@ def join_group(
 
 @router.get(
     "/{group_id}/members",
-    response_model=List[GroupMemberResponse],
+    response_model=list[GroupMemberResponse],
     responses={
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
-        404: {"description": "Group not found"}
-    }
+        404: {"description": "Group not found"},
+    },
 )
 def list_group_members(
     group_id: int,
     group: Group = Depends(get_current_group_member),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     List all members of a group.
@@ -310,17 +294,12 @@ def list_group_members(
         HTTPException: 404 if group not found, 403 if not a member
     """
     # Query members with their join dates
-    members_query = db.query(
-        User.id,
-        User.email,
-        User.name,
-        group_members.c.joined_at
-    ).join(
-        group_members,
-        User.id == group_members.c.user_id
-    ).filter(
-        group_members.c.group_id == group_id
-    ).all()
+    members_query = (
+        db.query(User.id, User.email, User.name, group_members.c.joined_at)
+        .join(group_members, User.id == group_members.c.user_id)
+        .filter(group_members.c.group_id == group_id)
+        .all()
+    )
 
     # Convert to response format
     members = [
@@ -328,7 +307,7 @@ def list_group_members(
             id=member.id,
             email=member.email,
             name=member.name,
-            joined_at=member.joined_at
+            joined_at=member.joined_at,
         )
         for member in members_query
     ]
@@ -342,14 +321,14 @@ def list_group_members(
     responses={
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
-        404: {"description": "Group not found"}
-    }
+        404: {"description": "Group not found"},
+    },
 )
 def leave_group(
     group_id: int,
     group: Group = Depends(get_current_group_member),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     Leave a group (self-removal).
@@ -382,7 +361,7 @@ def leave_group(
     current_role = db.execute(
         select(group_members.c.role).where(
             group_members.c.group_id == group_id,
-            group_members.c.user_id == current_user.id
+            group_members.c.user_id == current_user.id,
         )
     ).scalar()
 
@@ -394,7 +373,7 @@ def leave_group(
     db.execute(
         delete(group_members).where(
             group_members.c.group_id == group_id,
-            group_members.c.user_id == current_user.id
+            group_members.c.user_id == current_user.id,
         )
     )
     db.commit()
@@ -407,16 +386,18 @@ def leave_group(
     status_code=status.HTTP_204_NO_CONTENT,
     responses={
         401: {"description": "Could not validate credentials"},
-        403: {"description": "Not a member of this group / Only group admins can remove members"},
-        404: {"description": "Group not found / User is not a member of this group"}
-    }
+        403: {
+            "description": "Not a member of this group / Only group admins can remove members"
+        },
+        404: {"description": "Group not found / User is not a member of this group"},
+    },
 )
 def remove_member(
     group_id: int,
     user_id: int,
     group: Group = Depends(get_current_group_member),
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
     """
     Remove a member from a group (admin-only).
@@ -441,28 +422,27 @@ def remove_member(
     current_role = db.execute(
         select(group_members.c.role).where(
             group_members.c.group_id == group_id,
-            group_members.c.user_id == current_user.id
+            group_members.c.user_id == current_user.id,
         )
     ).scalar()
 
     if current_role != "admin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only group admins can remove members"
+            detail="Only group admins can remove members",
         )
 
     # Verify target user is a member of the group
     target_membership = db.execute(
         select(group_members.c.user_id).where(
-            group_members.c.group_id == group_id,
-            group_members.c.user_id == user_id
+            group_members.c.group_id == group_id, group_members.c.user_id == user_id
         )
     ).scalar()
 
     if not target_membership:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="User is not a member of this group"
+            detail="User is not a member of this group",
         )
 
     # If admin is removing themselves, use leave logic
@@ -482,8 +462,7 @@ def remove_member(
     # Remove the target user from group
     db.execute(
         delete(group_members).where(
-            group_members.c.group_id == group_id,
-            group_members.c.user_id == user_id
+            group_members.c.group_id == group_id, group_members.c.user_id == user_id
         )
     )
     db.commit()

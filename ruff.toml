@@ -1,0 +1,21 @@
+# Ruff: linter and formatter (https://docs.astral.sh/ruff/)
+target-version = "py313"
+line-length = 88
+
+[lint]
+# E/W: pycodestyle errors and warnings, F: pyflakes (unused imports, undefined names),
+# I: import sorting, B: bugbear (likely bugs), UP: pyupgrade (modern syntax)
+select = ["E", "W", "F", "I", "B", "UP"]
+ignore = [
+    "E501", # line length is handled by the formatter
+]
+
+[lint.per-file-ignores]
+# Alembic migrations are generated; only check them for real errors
+"alembic/versions/*" = ["E", "W", "I", "UP"]
+# env.py must load the Alembic config before importing the app
+"alembic/env.py" = ["E402"]
+
+[lint.flake8-bugbear]
+# FastAPI's dependency injection uses calls in default arguments on purpose
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Body", "fastapi.Header"]
