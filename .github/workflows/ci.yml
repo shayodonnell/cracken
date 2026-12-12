@@ -29,6 +29,8 @@ jobs:
 
     env:
       TEST_DATABASE_URL: postgresql+psycopg://cracken_user:cracken_password@localhost:5432/cracken_test
+      # Alembic reads DATABASE_URL (app/config.py); point it at the same throwaway DB
+      DATABASE_URL: postgresql+psycopg://cracken_user:cracken_password@localhost:5432/cracken_test
       SECRET_KEY: ci-test-secret-key
 
     steps:
@@ -50,6 +52,13 @@ jobs:
 
       - name: Check formatting (ruff format)
         run: ruff format --check --diff .
+
+      # Build the schema from the migrations, then fail if the models
+      # describe anything the migrations don't (or the other way round).
+      - name: Check models match migrations (alembic check)
+        run: |
+          alembic upgrade head
+          alembic check
 
       - name: Run tests
         run: pytest
