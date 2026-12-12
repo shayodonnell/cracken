@@ -9,9 +9,14 @@ TUESDAY = datetime(2026, 1, 6, 8, 0)
 
 def weekly(client, house, rotation, people_required=1, **fields):
     return create_task(
-        client, house, schedule_type="recurring", interval_days=7,
-        people_required=people_required, assigned_user_ids=rotation,
-        due_at=iso(TUESDAY), **fields,
+        client,
+        house,
+        schedule_type="recurring",
+        interval_days=7,
+        people_required=people_required,
+        assigned_user_ids=rotation,
+        due_at=iso(TUESDAY),
+        **fields,
     )
 
 
@@ -91,7 +96,7 @@ def test_opposite_debt_cancels_instead_of_adding(client, house, set_now):
     # Rotation [A, C, B]: the turn after Alice's is Carol's, so debts to Bob wait
     task = weekly(client, house, [a, c, b])
 
-    log(client, house, task["id"], house.bob)       # Alice's turn, Bob covers: A owes B
+    log(client, house, task["id"], house.bob)  # Alice's turn, Bob covers: A owes B
     assert debts(client, house, task["id"]) == [(a, b)]
     # Carol's turn: Alice covers Carol. Carol owes Alice. Next turn is Bob's -> Alice
     log(client, house, task["id"], house.alice)
@@ -117,8 +122,11 @@ def test_debt_dropped_when_person_leaves_rotation(client, house, set_now):
     assert debts(client, house, task["id"]) == [(a, b)]
 
     # Bob is taken off the rotation
-    client.put(f"{house.tasks_url}/{task['id']}/assignments",
-               json={"assigned_user_ids": [a, c]}, headers=house.alice.headers)
+    client.put(
+        f"{house.tasks_url}/{task['id']}/assignments",
+        json={"assigned_user_ids": [a, c]},
+        headers=house.alice.headers,
+    )
     log(client, house, task["id"], house.carol)
     assert debts(client, house, task["id"]) == []
 
@@ -127,10 +135,11 @@ def test_swapped_turn_shows_in_logbook(client, house, set_now):
     a, b, c = house.alice.id, house.bob.id, house.carol.id
     set_now(TUESDAY - timedelta(days=1))
     task = weekly(client, house, [a, b, c])
-    log(client, house, task["id"], house.bob)    # Bob covers Alice
+    log(client, house, task["id"], house.bob)  # Bob covers Alice
     log(client, house, task["id"], house.alice)  # Alice does Bob's turn
     entries = client.get(
-        f"{house.completions_url}/tasks/{task['id']}", headers=house.alice.headers,
+        f"{house.completions_url}/tasks/{task['id']}",
+        headers=house.alice.headers,
     ).json()
     latest = entries[0]
     assert [u["id"] for u in latest["responsible"]] == [a]

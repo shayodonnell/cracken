@@ -3,7 +3,11 @@
 from datetime import datetime, timedelta
 
 from app.services.rotation import (
-    apply_owed_turns, next_due_date, next_rotation_start, pair_covers, responsible_for_turn,
+    apply_owed_turns,
+    next_due_date,
+    next_rotation_start,
+    pair_covers,
+    responsible_for_turn,
 )
 
 A, B, C, D = 1, 2, 3, 4
@@ -120,6 +124,9 @@ class TestApplyOwedTurns:
 class TestNudgeRules:
     def test_cooldown(self):
         from app.services.nudges import cooldown_remaining
+
         assert cooldown_remaining(None, TUESDAY) is None
-        assert cooldown_remaining(TUESDAY, TUESDAY + timedelta(hours=1)) == timedelta(hours=23)
+        assert cooldown_remaining(TUESDAY, TUESDAY + timedelta(hours=1)) == timedelta(
+            hours=23
+        )
         assert cooldown_remaining(TUESDAY, TUESDAY + timedelta(hours=24)) is None

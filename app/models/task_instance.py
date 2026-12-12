@@ -1,8 +1,15 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    Table, Column, Integer, String, DateTime, ForeignKey,
-    CheckConstraint, Index, text,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Table,
+    text,
 )
 from sqlalchemy.orm import relationship
 
@@ -10,10 +17,17 @@ from app.database import Base
 
 # Who is responsible for a particular turn
 instance_assignees = Table(
-    'instance_assignees',
+    "instance_assignees",
     Base.metadata,
-    Column('instance_id', Integer, ForeignKey('task_instances.id', ondelete='CASCADE'), primary_key=True),
-    Column('user_id', Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True),
+    Column(
+        "instance_id",
+        Integer,
+        ForeignKey("task_instances.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    ),
 )
 
 # Allowed values for TaskInstance.status
@@ -27,7 +41,9 @@ class TaskInstance(Base):
     __tablename__ = "task_instances"
 
     id = Column(Integer, primary_key=True, index=True)
-    task_id = Column(Integer, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    task_id = Column(
+        Integer, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     due_at = Column(DateTime, nullable=True)  # Optional for one-off tasks
     status = Column(String(10), nullable=False, default=INSTANCE_OPEN)
     # Rotation position this turn started at; the next turn continues from here

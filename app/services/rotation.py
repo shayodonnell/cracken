@@ -4,16 +4,17 @@ The pure functions at the top do the arithmetic and touch no database,
 so they are easy to test. The functions below them read and write turns.
 """
 
+from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import List, Literal, Optional, Sequence, Tuple
+from typing import Literal
 
 from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.models.completion import Completion
 from app.models.owed_turn import OwedTurn
-from app.models.task import Task, SCHEDULE_RECURRING
-from app.models.task_instance import TaskInstance, INSTANCE_DONE
+from app.models.task import SCHEDULE_RECURRING, Task
+from app.models.task_instance import INSTANCE_DONE, TaskInstance
 from app.models.user import User
 
 NextDueFrom = Literal["schedule", "completion"]
@@ -21,7 +22,10 @@ NextDueFrom = Literal["schedule", "completion"]
 
 # --- Pure functions ---
 
-def responsible_for_turn(rotation: List[int], start: int, people_required: int) -> List[int]:
+
+def responsible_for_turn(
+    rotation: list[int], start: int, people_required: int
+) -> list[int]:
     """
     Who is responsible for a turn that starts at `start` in the rotation.
 
@@ -45,7 +49,7 @@ def next_rotation_start(start: int, people_required: int, rotation_size: int) ->
 
 
 def next_due_date(
-    due_at: Optional[datetime],
+    due_at: datetime | None,
     interval_days: int,
     completed_at: datetime,
     next_due_from: NextDueFrom,
@@ -75,7 +79,9 @@ def next_due_date(
     return next_due
 
 
-def pair_covers(responsible: Sequence[int], done_by: Sequence[int]) -> List[Tuple[int, int]]:
+def pair_covers(
+    responsible: Sequence[int], done_by: Sequence[int]
+) -> list[tuple[int, int]]:
     """
     Pair up who was covered for with who covered, as (owed_by, owed_to).
 
@@ -90,13 +96,14 @@ def pair_covers(responsible: Sequence[int], done_by: Sequence[int]) -> List[Tupl
     done_by = list(dict.fromkeys(done_by))
     covered = [user_id for user_id in responsible if user_id not in done_by]
     coverers = [user_id for user_id in done_by if user_id not in responsible]
-    return list(zip(covered, coverers))
+    # Lists can differ in length on purpose: extras are left unpaired
+    return list(zip(covered, coverers, strict=False))
 
 
 def apply_owed_turns(
     responsible: Sequence[int],
-    debts: Sequence[Tuple[int, int]],
-) -> Tuple[List[int], List[int]]:
+    debts: Sequence[tuple[int, int]],
+) -> tuple[list[int], list[int]]:
     """
     Swap people owed a turn for the people who owe them.
 
@@ -131,12 +138,13 @@ def apply_owed_turns(
 
 # --- Database functions ---
 
+
 def open_turn(
     db: Session,
     task: Task,
-    rotation: List[int],
+    rotation: list[int],
     rotation_start: int,
-    due_at: Optional[datetime],
+    due_at: datetime | None,
 ) -> TaskInstance:
     """
     Create a new open turn for a task, starting at `rotation_start`.
@@ -160,9 +168,9 @@ def open_turn(
 def settle_owed_turns(
     db: Session,
     task: Task,
-    rotation: List[int],
-    responsible: List[int],
-) -> List[int]:
+    rotation: list[int],
+    responsible: list[int],
+) -> list[int]:
     """
     Apply a task's owed turns to the people about to be put on a turn.
 
@@ -183,7 +191,9 @@ def settle_owed_turns(
         else:
             db.delete(debt)
 
-    turn, paid = apply_owed_turns(responsible, [(d.owed_by_id, d.owed_to_id) for d in live])
+    turn, paid = apply_owed_turns(
+        responsible, [(d.owed_by_id, d.owed_to_id) for d in live]
+    )
     for index in paid:
         db.delete(live[index])
     return turn
@@ -209,12 +219,14 @@ def record_owed_turn(db: Session, task: Task, owed_by_id: int, owed_to_id: int) 
     if opposite is not None:
         db.delete(opposite)
     else:
-        db.add(OwedTurn(
-            task_id=task.id,
-            owed_by_id=owed_by_id,
-            owed_to_id=owed_to_id,
-            created_at=clock.utcnow(),
-        ))
+        db.add(
+            OwedTurn(
+                task_id=task.id,
+                owed_by_id=owed_by_id,
+                owed_to_id=owed_to_id,
+                created_at=clock.utcnow(),
+            )
+        )
 
 
 def complete_turn(
@@ -222,7 +234,7 @@ def complete_turn(
     task: Task,
     instance: TaskInstance,
     logged_by_id: int,
-    done_by_ids: List[int],
+    done_by_ids: list[int],
     next_due_from: NextDueFrom = "schedule",
 ) -> Completion:
     """
@@ -260,7 +272,9 @@ def complete_turn(
         # Whoever covered is owed a turn by whoever they covered for
         responsible = sorted(
             (user.id for user in instance.assignees),
-            key=lambda user_id: rotation.index(user_id) if user_id in rotation else len(rotation),
+            key=lambda user_id: (
+                rotation.index(user_id) if user_id in rotation else len(rotation)
+            ),
         )
         for owed_by_id, owed_to_id in pair_covers(responsible, done_by_ids):
             record_owed_turn(db, task, owed_by_id, owed_to_id)
@@ -273,7 +287,9 @@ def complete_turn(
             rotation_start=next_rotation_start(
                 instance.rotation_start, task.people_required, len(rotation)
             ),
-            due_at=next_due_date(instance.due_at, task.interval_days, now, next_due_from),
+            due_at=next_due_date(
+                instance.due_at, task.interval_days, now, next_due_from
+            ),
         )
 
     return completion

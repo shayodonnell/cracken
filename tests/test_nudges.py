@@ -12,8 +12,9 @@ def nudge(client, house, task_id, member):
 
 
 def my_nudges(client, house, member, **params):
-    response = client.get(f"{nudges_url(house)}/me",
-                          params=params, headers=member.headers)
+    response = client.get(
+        f"{nudges_url(house)}/me", params=params, headers=member.headers
+    )
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -25,8 +26,13 @@ def nudges_url(house):
 def overdue_task(client, house, set_now, rotation, **fields):
     set_now(TUESDAY - timedelta(days=1))
     task = create_task(
-        client, house, schedule_type="recurring", interval_days=7,
-        assigned_user_ids=rotation, due_at=iso(TUESDAY), **fields,
+        client,
+        house,
+        schedule_type="recurring",
+        interval_days=7,
+        assigned_user_ids=rotation,
+        due_at=iso(TUESDAY),
+        **fields,
     )
     set_now(TUESDAY + timedelta(hours=1))
     return task
@@ -60,15 +66,25 @@ def test_turn_without_due_date_can_be_nudged_any_time(client, house):
 
 def test_two_person_turn_nudges_both(client, house, set_now):
     task = overdue_task(
-        client, house, set_now, [house.alice.id, house.bob.id, house.carol.id], people_required=2,
+        client,
+        house,
+        set_now,
+        [house.alice.id, house.bob.id, house.carol.id],
+        people_required=2,
     )
     response = nudge(client, house, task["id"], house.carol)
-    assert sorted(n["to_user"]["id"] for n in response.json()) == sorted([house.alice.id, house.bob.id])
+    assert sorted(n["to_user"]["id"] for n in response.json()) == sorted(
+        [house.alice.id, house.bob.id]
+    )
 
 
 def test_responsible_person_nudges_their_partner_not_themselves(client, house, set_now):
     task = overdue_task(
-        client, house, set_now, [house.alice.id, house.bob.id, house.carol.id], people_required=2,
+        client,
+        house,
+        set_now,
+        [house.alice.id, house.bob.id, house.carol.id],
+        people_required=2,
     )
     response = nudge(client, house, task["id"], house.alice)
     assert [n["to_user"]["id"] for n in response.json()] == [house.bob.id]
@@ -81,7 +97,9 @@ def test_cannot_nudge_only_yourself(client, house, set_now):
 
 
 def test_rate_limited_per_sender_per_turn(client, house, set_now):
-    task = overdue_task(client, house, set_now, [house.alice.id, house.bob.id, house.carol.id])
+    task = overdue_task(
+        client, house, set_now, [house.alice.id, house.bob.id, house.carol.id]
+    )
     assert nudge(client, house, task["id"], house.bob).status_code == 201
 
     # Bob again an hour later: too soon
@@ -139,6 +157,7 @@ def test_mark_seen(client, house, set_now):
 
 def test_non_member_cannot_nudge(client, house, set_now):
     from tests.conftest import Member
+
     task = overdue_task(client, house, set_now, [house.alice.id, house.bob.id])
     outsider = Member(client, "Dave")
     assert nudge(client, house, task["id"], outsider).status_code == 403

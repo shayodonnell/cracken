@@ -1,19 +1,18 @@
 """Nudge endpoints: remind the people responsible for a turn."""
 
 import math
-from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from app.api.deps import get_current_user, get_current_group_member
+from app.api.deps import get_current_group_member, get_current_user
 from app.core import clock
 from app.database import get_db
 from app.models.group import Group
 from app.models.nudge import Nudge
 from app.models.task import Task
-from app.models.task_instance import TaskInstance, INSTANCE_OPEN
+from app.models.task_instance import INSTANCE_OPEN, TaskInstance
 from app.models.user import User
 from app.schemas.completion import UserSummary
 from app.schemas.nudge import NudgeResponse
@@ -51,7 +50,7 @@ def nudge_query(db: Session):
 
 @task_router.post(
     "/{task_id}/nudge",
-    response_model=List[NudgeResponse],
+    response_model=list[NudgeResponse],
     status_code=status.HTTP_201_CREATED,
     responses={
         401: {"description": "Could not validate credentials"},
@@ -78,21 +77,34 @@ def nudge_task(
     Returns:
         One nudge per person nudged
     """
-    task = db.query(Task).filter(
-        Task.id == task_id,
-        Task.group_id == group_id,
-        Task.is_active.is_(True),
-    ).first()
+    task = (
+        db.query(Task)
+        .filter(
+            Task.id == task_id,
+            Task.group_id == group_id,
+            Task.is_active.is_(True),
+        )
+        .first()
+    )
     if not task:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Task not found"
+        )
 
     # Lock the open turn, so two quick taps can't both get past the rate limit
-    instance = db.query(TaskInstance).filter(
-        TaskInstance.task_id == task_id,
-        TaskInstance.status == INSTANCE_OPEN,
-    ).with_for_update().first()
+    instance = (
+        db.query(TaskInstance)
+        .filter(
+            TaskInstance.task_id == task_id,
+            TaskInstance.status == INSTANCE_OPEN,
+        )
+        .with_for_update()
+        .first()
+    )
     if not instance:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Task has no open turn")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="Task has no open turn"
+        )
 
     now = clock.utcnow()
 
@@ -103,10 +115,14 @@ def nudge_task(
             detail="You're the only one responsible for this turn",
         )
 
-    last_nudged_at = db.query(func.max(Nudge.created_at)).filter(
-        Nudge.instance_id == instance.id,
-        Nudge.from_user_id == current_user.id,
-    ).scalar()
+    last_nudged_at = (
+        db.query(func.max(Nudge.created_at))
+        .filter(
+            Nudge.instance_id == instance.id,
+            Nudge.from_user_id == current_user.id,
+        )
+        .scalar()
+    )
     remaining = cooldown_remaining(last_nudged_at, now)
     if remaining is not None:
         hours = math.ceil(remaining.total_seconds() / 3600)
@@ -117,7 +133,12 @@ def nudge_task(
         )
 
     nudges = [
-        Nudge(instance_id=instance.id, from_user_id=current_user.id, to_user_id=user.id, created_at=now)
+        Nudge(
+            instance_id=instance.id,
+            from_user_id=current_user.id,
+            to_user_id=user.id,
+            created_at=now,
+        )
         for user in sorted(recipients, key=lambda u: u.id)
     ]
     db.add_all(nudges)
@@ -130,7 +151,7 @@ def nudge_task(
 
 @router.get(
     "/me",
-    response_model=List[NudgeResponse],
+    response_model=list[NudgeResponse],
     responses={
         401: {"description": "Could not validate credentials"},
         403: {"description": "Not a member of this group"},
@@ -150,11 +171,16 @@ def my_nudges(
     Only nudges about turns that are still open are shown: once a turn
     is done, its nudges no longer need attention.
     """
-    query = nudge_query(db).join(Nudge.instance).join(TaskInstance.task).filter(
-        Nudge.to_user_id == current_user.id,
-        TaskInstance.status == INSTANCE_OPEN,
-        Task.group_id == group_id,
-        Task.is_active.is_(True),
+    query = (
+        nudge_query(db)
+        .join(Nudge.instance)
+        .join(TaskInstance.task)
+        .filter(
+            Nudge.to_user_id == current_user.id,
+            TaskInstance.status == INSTANCE_OPEN,
+            Task.group_id == group_id,
+            Task.is_active.is_(True),
+        )
     )
     if unseen_only:
         query = query.filter(Nudge.seen_at.is_(None))
@@ -179,13 +205,21 @@ def mark_nudge_seen(
     db: Session = Depends(get_db),
 ):
     """Mark a nudge you received as seen. Marking it again changes nothing."""
-    nudge = nudge_query(db).join(Nudge.instance).join(TaskInstance.task).filter(
-        Nudge.id == nudge_id,
-        Nudge.to_user_id == current_user.id,
-        Task.group_id == group_id,
-    ).first()
+    nudge = (
+        nudge_query(db)
+        .join(Nudge.instance)
+        .join(TaskInstance.task)
+        .filter(
+            Nudge.id == nudge_id,
+            Nudge.to_user_id == current_user.id,
+            Task.group_id == group_id,
+        )
+        .first()
+    )
     if not nudge:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nudge not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Nudge not found"
+        )
 
     if nudge.seen_at is None:
         nudge.seen_at = clock.utcnow()

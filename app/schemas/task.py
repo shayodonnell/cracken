@@ -1,7 +1,7 @@
 """Pydantic schemas for Task model."""
 
 from datetime import datetime
-from typing import Any, List, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -10,7 +10,7 @@ from app.core import clock
 ScheduleType = Literal["one_off", "recurring"]
 
 
-def check_schedule(schedule_type: Optional[str], interval_days: Optional[int]) -> None:
+def check_schedule(schedule_type: str | None, interval_days: int | None) -> None:
     """A recurring task needs an interval; a one-off task must not have one."""
     if schedule_type == "recurring" and interval_days is None:
         raise ValueError("interval_days is required for a recurring task")
@@ -18,7 +18,7 @@ def check_schedule(schedule_type: Optional[str], interval_days: Optional[int]) -
         raise ValueError("interval_days must be empty for a one-off task")
 
 
-def check_unique_ids(user_ids: Optional[List[int]]) -> Optional[List[int]]:
+def check_unique_ids(user_ids: list[int] | None) -> list[int] | None:
     """Each user can only appear once in a rotation."""
     if user_ids is not None and len(user_ids) != len(set(user_ids)):
         raise ValueError("assigned_user_ids must not contain duplicates")
@@ -27,28 +27,30 @@ def check_unique_ids(user_ids: Optional[List[int]]) -> Optional[List[int]]:
 
 class TaskBase(BaseModel):
     """Base task schema with common fields."""
+
     name: str
-    emoji: Optional[str] = None
-    category: Optional[str] = None
+    emoji: str | None = None
+    category: str | None = None
 
 
 class TaskCreate(TaskBase):
     """Schema for creating a new task."""
+
     # Order matters: it is the rotation order.
     # If omitted, all current group members are assigned.
-    assigned_user_ids: Optional[List[int]] = None
+    assigned_user_ids: list[int] | None = None
     schedule_type: ScheduleType = "one_off"
-    interval_days: Optional[int] = Field(None, ge=1)
+    interval_days: int | None = Field(None, ge=1)
     people_required: int = Field(1, ge=1)
     # When the first turn is due. Required for recurring tasks,
     # optional for one-off tasks. Times without a timezone are taken as UTC.
-    due_at: Optional[datetime] = None
+    due_at: datetime | None = None
 
     _unique_ids = field_validator("assigned_user_ids")(check_unique_ids)
 
     @field_validator("due_at")
     @classmethod
-    def due_at_to_utc(cls, value: Optional[datetime]) -> Optional[datetime]:
+    def due_at_to_utc(cls, value: datetime | None) -> datetime | None:
         return clock.to_naive_utc(value) if value is not None else None
 
     @model_validator(mode="after")
@@ -61,12 +63,13 @@ class TaskCreate(TaskBase):
 
 class TaskUpdate(BaseModel):
     """Schema for updating task information."""
-    name: Optional[str] = None
-    emoji: Optional[str] = None
-    category: Optional[str] = None
-    schedule_type: Optional[ScheduleType] = None
-    interval_days: Optional[int] = Field(None, ge=1)
-    people_required: Optional[int] = Field(None, ge=1)
+
+    name: str | None = None
+    emoji: str | None = None
+    category: str | None = None
+    schedule_type: ScheduleType | None = None
+    interval_days: int | None = Field(None, ge=1)
+    people_required: int | None = Field(None, ge=1)
     # Schedule rules are checked in the endpoint, against the task's
     # current values, since a partial update may change only one field.
 
@@ -79,22 +82,26 @@ class TaskUpdate(BaseModel):
         return value
 
 
-def in_rotation_order(user_ids: List[int], rotation: List[int]) -> List[int]:
+def in_rotation_order(user_ids: list[int], rotation: list[int]) -> list[int]:
     """Sort user IDs by their place in the rotation (anyone not in it goes last)."""
     place = {user_id: i for i, user_id in enumerate(rotation)}
-    return sorted(user_ids, key=lambda user_id: (place.get(user_id, len(rotation)), user_id))
+    return sorted(
+        user_ids, key=lambda user_id: (place.get(user_id, len(rotation)), user_id)
+    )
 
 
 class TurnResponse(BaseModel):
     """The current open turn of a task."""
+
     instance_id: int
-    due_at: Optional[datetime] = None
-    responsible_user_ids: List[int]
+    due_at: datetime | None = None
+    responsible_user_ids: list[int]
     is_overdue: bool
 
 
 class OwedTurnResponse(BaseModel):
     """A turn one member owes another on this task, after being covered for."""
+
     owed_by_user_id: int
     owed_to_user_id: int
     created_at: datetime
@@ -102,22 +109,23 @@ class OwedTurnResponse(BaseModel):
 
 class TaskResponse(TaskBase):
     """Schema for task responses."""
+
     id: int
     group_id: int
     created_at: datetime
     is_active: bool
     schedule_type: ScheduleType
-    interval_days: Optional[int] = None
+    interval_days: int | None = None
     people_required: int
-    assigned_user_ids: List[int] = []  # In rotation order
+    assigned_user_ids: list[int] = []  # In rotation order
     # The open turn, or None if there isn't one (e.g. a finished one-off task)
-    current_turn: Optional[TurnResponse] = None
+    current_turn: TurnResponse | None = None
     # Turns owed after covers, oldest first (paid back oldest first)
-    owed_turns: List[OwedTurnResponse] = []
+    owed_turns: list[OwedTurnResponse] = []
 
     model_config = ConfigDict(from_attributes=True)
 
-    @model_validator(mode='before')
+    @model_validator(mode="before")
     @classmethod
     def extract_assigned_users(cls, data: Any) -> Any:
         """Extract user IDs from assigned_users relationship."""
@@ -125,40 +133,49 @@ class TaskResponse(TaskBase):
             return data
 
         # Data is a SQLAlchemy model object (Task)
-        if hasattr(data, 'assigned_users'):
+        if hasattr(data, "assigned_users"):
             # Create a dict from the model attributes
             result = {}
             for field in [
-                'id', 'name', 'emoji', 'category', 'group_id', 'created_at', 'is_active',
-                'schedule_type', 'interval_days', 'people_required',
+                "id",
+                "name",
+                "emoji",
+                "category",
+                "group_id",
+                "created_at",
+                "is_active",
+                "schedule_type",
+                "interval_days",
+                "people_required",
             ]:
                 if hasattr(data, field):
                     result[field] = getattr(data, field)
 
             # Extract assigned user IDs
-            assigned_users = getattr(data, 'assigned_users', [])
-            result['assigned_user_ids'] = [user.id for user in assigned_users]
+            assigned_users = getattr(data, "assigned_users", [])
+            result["assigned_user_ids"] = [user.id for user in assigned_users]
 
             # Current open turn
-            instance = getattr(data, 'open_instance', None)
+            instance = getattr(data, "open_instance", None)
             if instance is not None:
-                result['current_turn'] = {
-                    'instance_id': instance.id,
-                    'due_at': instance.due_at,
-                    'responsible_user_ids': in_rotation_order(
+                result["current_turn"] = {
+                    "instance_id": instance.id,
+                    "due_at": instance.due_at,
+                    "responsible_user_ids": in_rotation_order(
                         [user.id for user in instance.assignees],
-                        result['assigned_user_ids'],
+                        result["assigned_user_ids"],
                     ),
-                    'is_overdue': instance.due_at is not None and instance.due_at < clock.utcnow(),
+                    "is_overdue": instance.due_at is not None
+                    and instance.due_at < clock.utcnow(),
                 }
 
-            result['owed_turns'] = [
+            result["owed_turns"] = [
                 {
-                    'owed_by_user_id': debt.owed_by_id,
-                    'owed_to_user_id': debt.owed_to_id,
-                    'created_at': debt.created_at,
+                    "owed_by_user_id": debt.owed_by_id,
+                    "owed_to_user_id": debt.owed_to_id,
+                    "created_at": debt.created_at,
                 }
-                for debt in getattr(data, 'owed_turns', [])
+                for debt in getattr(data, "owed_turns", [])
             ]
 
             return result
@@ -168,7 +185,8 @@ class TaskResponse(TaskBase):
 
 class TaskAssignmentUpdate(BaseModel):
     """Schema for updating task assignments."""
-    assigned_user_ids: List[int]  # In rotation order
+
+    assigned_user_ids: list[int]  # In rotation order
 
     _unique_ids = field_validator("assigned_user_ids")(check_unique_ids)
 

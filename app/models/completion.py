@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Table, Column, Integer, DateTime, ForeignKey, Index
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, Table
 from sqlalchemy.orm import relationship
 
 from app.database import Base
@@ -8,10 +8,17 @@ from app.database import Base
 # Who actually did the work for a completion (can be several people,
 # and need not be the people who were responsible for the turn)
 completion_participants = Table(
-    'completion_participants',
+    "completion_participants",
     Base.metadata,
-    Column('completion_id', Integer, ForeignKey('completions.id', ondelete='CASCADE'), primary_key=True),
-    Column('user_id', Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True),
+    Column(
+        "completion_id",
+        Integer,
+        ForeignKey("completions.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    ),
 )
 
 
@@ -23,7 +30,9 @@ class Completion(Base):
     id = Column(Integer, primary_key=True, index=True)
     task_id = Column(Integer, ForeignKey("tasks.id"), nullable=False)
     # The turn this completes. Empty for completions logged before turns existed.
-    instance_id = Column(Integer, ForeignKey("task_instances.id"), nullable=True, unique=True)
+    instance_id = Column(
+        Integer, ForeignKey("task_instances.id"), nullable=True, unique=True
+    )
     # Who pressed the button (may differ from who did the work)
     logged_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     # Denormalized for query performance
@@ -42,5 +51,7 @@ class Completion(Base):
         # Composite index for finding most recent completion per task
         Index("ix_completions_task_time", "task_id", "completed_at"),
         # Composite index for who logged what in a group
-        Index("ix_completions_group_user_time", "group_id", "logged_by_id", "completed_at"),
+        Index(
+            "ix_completions_group_user_time", "group_id", "logged_by_id", "completed_at"
+        ),
     )

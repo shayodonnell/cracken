@@ -25,12 +25,12 @@ from datetime import datetime  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
-from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
+from alembic import command  # noqa: E402
 from app.core import clock  # noqa: E402
 from app.database import engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
@@ -75,8 +75,10 @@ def client(db):
 @pytest.fixture
 def set_now(monkeypatch):
     """Freeze the app's clock: set_now(datetime(2026, 1, 1, 9, 0))."""
+
     def _set(when: datetime):
         monkeypatch.setattr(clock, "utcnow", lambda: when)
+
     return _set
 
 
@@ -86,13 +88,22 @@ class Member:
     def __init__(self, client: TestClient, name: str):
         email = f"{name.lower()}@example.com"
         password = "password123"
-        response = client.post("/api/v1/auth/register", json={
-            "email": email, "name": name, "password": password,
-        })
+        response = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": email,
+                "name": name,
+                "password": password,
+            },
+        )
         assert response.status_code == 201, response.text
-        token = client.post("/api/v1/auth/login", data={
-            "username": email, "password": password,
-        }).json()["access_token"]
+        token = client.post(
+            "/api/v1/auth/login",
+            data={
+                "username": email,
+                "password": password,
+            },
+        ).json()["access_token"]
         self.headers = {"Authorization": f"Bearer {token}"}
         self.id = client.get("/api/v1/auth/me", headers=self.headers).json()["id"]
         self.name = name
@@ -106,7 +117,9 @@ def house(client):
     Returns a namespace with alice, bob, carol, group_id and tasks_url.
     """
     alice, bob, carol = (Member(client, n) for n in ("Alice", "Bob", "Carol"))
-    group = client.post("/api/v1/groups", json={"name": "House"}, headers=alice.headers).json()
+    group = client.post(
+        "/api/v1/groups", json={"name": "House"}, headers=alice.headers
+    ).json()
     for member in (bob, carol):
         response = client.post(
             "/api/v1/groups/join",

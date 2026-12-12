@@ -1,23 +1,24 @@
 """Pydantic schemas for Completion model."""
 
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class CompletionCreate(BaseModel):
     """Schema for logging a task as done. All fields are optional."""
+
     # Who actually did it. Defaults to the person logging it.
     # Set it to log on someone else's behalf.
-    done_by_ids: Optional[List[int]] = None
+    done_by_ids: list[int] | None = None
     # Recurring tasks only: work out the next due date from the
     # original schedule (default) or from now.
     next_due_from: Literal["schedule", "completion"] = "schedule"
 
     @field_validator("done_by_ids")
     @classmethod
-    def valid_done_by(cls, value: Optional[List[int]]) -> Optional[List[int]]:
+    def valid_done_by(cls, value: list[int] | None) -> list[int] | None:
         if value is not None:
             if not value:
                 raise ValueError("done_by_ids must not be empty")
@@ -28,12 +29,13 @@ class CompletionCreate(BaseModel):
 
 class CompletionResponse(BaseModel):
     """Schema for the completion created when logging a task."""
+
     id: int
     task_id: int
-    instance_id: Optional[int] = None
+    instance_id: int | None = None
     group_id: int
     logged_by_id: int
-    done_by_ids: List[int]
+    done_by_ids: list[int]
     completed_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -41,6 +43,7 @@ class CompletionResponse(BaseModel):
 
 class UserSummary(BaseModel):
     """Just enough about a user to show their name."""
+
     id: int
     name: str
 
@@ -55,12 +58,13 @@ class CompletionLogEntry(BaseModel):
     the people whose turn it was. responsible is empty for completions
     logged before turns existed.
     """
+
     id: int
     task_id: int
     task_name: str
-    instance_id: Optional[int] = None
-    due_at: Optional[datetime] = None
+    instance_id: int | None = None
+    due_at: datetime | None = None
     completed_at: datetime
     logged_by: UserSummary
-    done_by: List[UserSummary]
-    responsible: List[UserSummary]
+    done_by: list[UserSummary]
+    responsible: list[UserSummary]

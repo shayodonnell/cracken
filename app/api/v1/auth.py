@@ -5,21 +5,19 @@ from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.security import hash_password, verify_password, create_access_token
+from app.core.security import create_access_token, hash_password, verify_password
 from app.database import get_db
 from app.models.user import User
-from app.schemas.user import UserCreate, UserResponse, Token
+from app.schemas.user import Token, UserCreate, UserResponse
 
 router = APIRouter()
 
 
 @router.post(
-    "/register", 
-    response_model=Token, 
+    "/register",
+    response_model=Token,
     status_code=status.HTTP_201_CREATED,
-    responses={
-        400: {"description": "Email already registered"}
-    }
+    responses={400: {"description": "Email already registered"}},
 )
 def register(user_data: UserCreate, db: Session = Depends(get_db)):
     """
@@ -39,15 +37,14 @@ def register(user_data: UserCreate, db: Session = Depends(get_db)):
     existing_user = db.query(User).filter(User.email == user_data.email).first()
     if existing_user:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Email already registered"
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered"
         )
 
     # Create new user with hashed password
     new_user = User(
         email=user_data.email,
         name=user_data.name,
-        hashed_password=hash_password(user_data.password)
+        hashed_password=hash_password(user_data.password),
     )
 
     db.add(new_user)
@@ -55,21 +52,20 @@ def register(user_data: UserCreate, db: Session = Depends(get_db)):
     db.refresh(new_user)
 
     # Create access token (sub must be a string for JWT)
-    access_token = create_access_token(data={"sub": str(new_user.id), "email": new_user.email})
+    access_token = create_access_token(
+        data={"sub": str(new_user.id), "email": new_user.email}
+    )
 
     return {"access_token": access_token, "token_type": "bearer"}
 
 
 @router.post(
-    "/login", 
+    "/login",
     response_model=Token,
-    responses={
-        401: {"description": "Incorrect email or password"}
-    }
+    responses={401: {"description": "Incorrect email or password"}},
 )
 def login(
-    form_data: OAuth2PasswordRequestForm = Depends(),
-    db: Session = Depends(get_db)
+    form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)
 ):
     """
     Login with email and password.
@@ -102,11 +98,9 @@ def login(
 
 
 @router.get(
-    "/me", 
+    "/me",
     response_model=UserResponse,
-    responses={
-        401: {"description": "Could not validate credentials"}
-    }
+    responses={401: {"description": "Could not validate credentials"}},
 )
 def get_current_user_info(current_user: User = Depends(get_current_user)):
     """

@@ -1,8 +1,15 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    Table, Column, Integer, String, DateTime, ForeignKey, Boolean,
-    CheckConstraint, UniqueConstraint,
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Table,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
 
@@ -10,14 +17,18 @@ from app.database import Base
 
 # Association table for task-user assignments
 task_assignments = Table(
-    'task_assignments',
+    "task_assignments",
     Base.metadata,
-    Column('task_id', Integer, ForeignKey('tasks.id', ondelete='CASCADE'), primary_key=True),
-    Column('user_id', Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True),
-    Column('assigned_at', DateTime, default=datetime.utcnow, nullable=False),
+    Column(
+        "task_id", Integer, ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True
+    ),
+    Column(
+        "user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    ),
+    Column("assigned_at", DateTime, default=datetime.utcnow, nullable=False),
     # The user's place in the task's rotation (0 = first)
-    Column('position', Integer, nullable=False),
-    UniqueConstraint('task_id', 'position', name='uq_task_assignments_task_position'),
+    Column("position", Integer, nullable=False),
+    UniqueConstraint("task_id", "position", name="uq_task_assignments_task_position"),
 )
 
 # Allowed values for Task.schedule_type
@@ -39,9 +50,16 @@ class Task(Base):
     is_active = Column(Boolean, default=True, nullable=False)  # Soft delete capability
 
     # Scheduling
-    schedule_type = Column(String(20), nullable=False, default=SCHEDULE_ONE_OFF, server_default=SCHEDULE_ONE_OFF)
+    schedule_type = Column(
+        String(20),
+        nullable=False,
+        default=SCHEDULE_ONE_OFF,
+        server_default=SCHEDULE_ONE_OFF,
+    )
     interval_days = Column(Integer, nullable=True)  # How often a recurring task repeats
-    people_required = Column(Integer, nullable=False, default=1, server_default="1")  # People per turn
+    people_required = Column(
+        Integer, nullable=False, default=1, server_default="1"
+    )  # People per turn
 
     __table_args__ = (
         CheckConstraint(
@@ -53,7 +71,9 @@ class Task(Base):
             "(schedule_type = 'recurring' AND interval_days IS NOT NULL AND interval_days >= 1)",
             name="ck_tasks_interval_matches_schedule",
         ),
-        CheckConstraint("people_required >= 1", name="ck_tasks_people_required_positive"),
+        CheckConstraint(
+            "people_required >= 1", name="ck_tasks_people_required_positive"
+        ),
     )
 
     # Relationships
@@ -61,10 +81,14 @@ class Task(Base):
     group = relationship("Group", back_populates="tasks")
 
     # One-to-many with completions
-    completions = relationship("Completion", back_populates="task", cascade="all, delete-orphan")
+    completions = relationship(
+        "Completion", back_populates="task", cascade="all, delete-orphan"
+    )
 
     # One-to-many with turns (task instances)
-    instances = relationship("TaskInstance", back_populates="task", cascade="all, delete-orphan")
+    instances = relationship(
+        "TaskInstance", back_populates="task", cascade="all, delete-orphan"
+    )
 
     # Turns owed between members after covers, oldest first
     owed_turns = relationship(
@@ -91,5 +115,5 @@ class Task(Base):
         back_populates="assigned_tasks",
         order_by=task_assignments.c.position,
         viewonly=True,  # Assignments are written directly so position is always set
-        lazy="selectin"  # Eager load to avoid N+1 queries
+        lazy="selectin",  # Eager load to avoid N+1 queries
     )
