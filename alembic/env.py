@@ -13,11 +13,12 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Import our database configuration and models
+# Import our database configuration and models.
+# `import app.models` registers every model on Base.metadata so Alembic can
+# compare them with the database. It looks unused, hence the noqa.
+import app.models  # noqa: F401
 from app.config import settings
 from app.database import Base
-
-# Import all models so Alembic can detect them
 
 # Set target metadata for autogenerate support
 target_metadata = Base.metadata

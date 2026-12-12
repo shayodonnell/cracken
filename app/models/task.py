@@ -6,6 +6,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Table,
@@ -29,6 +30,10 @@ task_assignments = Table(
     # The user's place in the task's rotation (0 = first)
     Column("position", Integer, nullable=False),
     UniqueConstraint("task_id", "position", name="uq_task_assignments_task_position"),
+    # Created by migration ed709735ad49; listed here so `alembic check` sees no drift.
+    # user_id: find a user's tasks. task_id: find a task's assignees.
+    Index("idx_task_assignments_task_id", "task_id"),
+    Index("idx_task_assignments_user_id", "user_id"),
 )
 
 # Allowed values for Task.schedule_type
