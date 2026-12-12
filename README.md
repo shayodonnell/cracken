@@ -1,5 +1,7 @@
 # Cracken - Chore Rotation App
 
+[![CI](https://github.com/shayodonnell/cracken/actions/workflows/ci.yml/badge.svg)](https://github.com/shayodonnell/cracken/actions/workflows/ci.yml)
+
 A FastAPI-based backend for managing household chores and task rotation among housemates.
 
 ## Features
@@ -184,6 +186,9 @@ migrations at the start of each run.
    ```
 
 To use a different database, set `TEST_DATABASE_URL`.
+
+GitHub Actions runs the same tests on every pull request and every push to `main`
+(see `.github/workflows/ci.yml`), against its own throwaway PostgreSQL server.
 
 ## Development
 
