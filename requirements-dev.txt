@@ -3,3 +3,4 @@
 
 pytest==8.3.4
 httpx==0.27.2  # Used by FastAPI's TestClient (0.28+ is incompatible with this FastAPI version)
+ruff==0.16.9  # Linter and formatter (config in ruff.toml)
