@@ -124,6 +124,40 @@ def test_me_needs_a_token(client):
     assert me(client, "not-a-token").status_code == 401
 
 
+def test_edit_name(client):
+    token = sign_in(client, "fay@example.com")["access_token"]
+    auth = {"Authorization": f"Bearer {token}"}
+    r = client.patch(ME, json={"name": "  Fay O'Neill  "}, headers=auth)
+    assert r.status_code == 200
+    assert r.json()["name"] == "Fay O'Neill"
+    assert me(client, token).json()["name"] == "Fay O'Neill"
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"name": ""}, {"name": "   "}, {"name": "x" * 101}, {"name": None}]
+)
+def test_edit_name_rejects_bad_names(client, body):
+    token = sign_in(client, "gus@example.com")["access_token"]
+    r = client.patch(ME, json=body, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 422
+    assert me(client, token).json()["name"] == "gus"
+
+
+def test_edit_name_cannot_change_email(client):
+    token = sign_in(client, "hal@example.com")["access_token"]
+    r = client.patch(
+        ME,
+        json={"name": "Hal", "email": "other@example.com"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert r.status_code == 200
+    assert r.json()["email"] == "hal@example.com"
+
+
+def test_edit_name_needs_a_token(client):
+    assert client.patch(ME, json={"name": "X"}).status_code == 401
+
+
 # --- Sign in with Apple ---
 
 _key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
