@@ -17,9 +17,14 @@ class UserBase(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    """Schema for updating user information."""
+    """Change the signed-in user's profile. Only the name can change."""
 
-    name: str | None = None
+    name: str = Field(min_length=1, max_length=100)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _strip_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class UserResponse(UserBase):
