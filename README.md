@@ -98,7 +98,7 @@ curl -X POST http://localhost:8000/api/v1/auth/email/start \
 
 In development the code isn't emailed: it's printed in the API's log.
 
-### 2. Exchange the code for an access token
+### 2. Exchange the code for tokens
 
 ```bash
 curl -X POST http://localhost:8000/api/v1/auth/email/verify \
@@ -108,12 +108,26 @@ curl -X POST http://localhost:8000/api/v1/auth/email/verify \
 
 `name` is only used when this creates the account.
 
+This returns an `access_token` (lasts `ACCESS_TOKEN_EXPIRE_MINUTES`) and a `refresh_token` (lasts `REFRESH_TOKEN_EXPIRE_DAYS` since it was last used).
+
 ### 3. Use the token to access protected endpoints
 
 ```bash
 curl -X GET http://localhost:8000/api/v1/auth/me \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN_HERE"
 ```
+
+### 4. Refresh, and sign out
+
+When the access token runs out, swap the refresh token for new tokens. Each refresh token works once: keep the new one. Reusing an old one signs that device out.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/auth/refresh \
+  -H "Content-Type: application/json" \
+  -d '{"refresh_token": "YOUR_REFRESH_TOKEN"}'
+```
+
+`POST /api/v1/auth/logout` with the same body revokes it.
 
 ## Demo Data
 
@@ -164,7 +178,7 @@ cracken/
 │   │       └── auth.py      # Sign-in endpoints (Apple, email code)
 │   ├── core/
 │   │   ├── apple.py         # Sign in with Apple token checks
-│   │   └── security.py      # JWT tokens, email code hashing
+│   │   └── security.py      # JWT and refresh tokens, email code hashing
 │   ├── models/              # SQLAlchemy models
 │   │   ├── user.py
 │   │   ├── group.py
@@ -196,6 +210,7 @@ Copy `.env.example` to `.env` and update values:
 DATABASE_URL=postgresql+psycopg://cracken_user:cracken_password@localhost:5432/cracken_db
 SECRET_KEY=your-secret-key-here  # Generate with: openssl rand -hex 32
 ACCESS_TOKEN_EXPIRE_MINUTES=30
+REFRESH_TOKEN_EXPIRE_DAYS=60
 PROJECT_NAME=Cracken API
 DEBUG=True
 ENVIRONMENT=development

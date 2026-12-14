@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     # JWT Security
     SECRET_KEY: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    # Refresh tokens last this long since they were last used
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 60
 
     # Sign in with Apple: the app's bundle ID(s), comma-separated. Apple's
     # identity tokens must be issued for one of these.
