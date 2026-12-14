@@ -7,6 +7,14 @@ from pydantic import ValidationError
 from app.config import EXAMPLE_SECRET_KEY, Settings
 from app.main import build_app
 
+# What production needs to start (a real email backend)
+PRODUCTION = {
+    "ENVIRONMENT": "production",
+    "EMAIL_BACKEND": "resend",
+    "RESEND_API_KEY": "re_test",
+    "EMAIL_FROM": "Cracken <signin@example.com>",
+}
+
 
 def make_settings(**overrides) -> Settings:
     """Settings from these values only, ignoring any .env file."""
@@ -62,12 +70,12 @@ def test_example_secret_key_is_refused():
 
 def test_debug_is_refused_in_production():
     with pytest.raises(ValidationError, match="DEBUG"):
-        make_settings(ENVIRONMENT="production", DEBUG=True)
+        make_settings(**PRODUCTION, DEBUG=True)
 
 
 def test_wildcard_origin_is_refused_in_production():
     with pytest.raises(ValidationError, match="CORS_ORIGINS"):
-        make_settings(ENVIRONMENT="production", CORS_ORIGINS="*")
+        make_settings(**PRODUCTION, CORS_ORIGINS="*")
 
 
 def test_docs_on_in_development_by_default():
@@ -77,13 +85,25 @@ def test_docs_on_in_development_by_default():
 
 
 def test_docs_off_in_production_by_default():
-    client = TestClient(build_app(make_settings(ENVIRONMENT="production")))
+    client = TestClient(build_app(make_settings(**PRODUCTION)))
     assert client.get("/docs").status_code == 404
     assert client.get("/redoc").status_code == 404
     assert client.get("/openapi.json").status_code == 404
 
 
 def test_docs_can_be_turned_on_in_production():
-    settings = make_settings(ENVIRONMENT="production", DOCS_ENABLED=True)
+    settings = make_settings(**PRODUCTION, DOCS_ENABLED=True)
     client = TestClient(build_app(settings))
     assert client.get("/docs").status_code == 200
+
+
+def test_console_email_is_refused_in_production():
+    with pytest.raises(ValidationError, match="EMAIL_BACKEND"):
+        make_settings(**{**PRODUCTION, "EMAIL_BACKEND": "console"})
+
+
+@pytest.mark.parametrize("missing", ["RESEND_API_KEY", "EMAIL_FROM"])
+def test_resend_needs_key_and_from_address(missing):
+    values = {**PRODUCTION, missing: None}
+    with pytest.raises(ValidationError, match=missing):
+        make_settings(**values)

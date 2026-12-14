@@ -97,7 +97,11 @@ def _default_name(email: str) -> str:
 TOO_MANY = {429: {"description": "Too many requests, try again later"}}
 
 
-@router.post("/email/start", status_code=status.HTTP_202_ACCEPTED, responses=TOO_MANY)
+@router.post(
+    "/email/start",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={503: {"description": "The email couldn't be sent"}, **TOO_MANY},
+)
 def start_email_sign_in(
     data: EmailCodeRequest, request: Request, db: Session = Depends(get_db)
 ):
@@ -124,7 +128,13 @@ def start_email_sign_in(
     login_code.attempts = 0
     db.commit()
 
-    email_service.send_login_code(data.email, code)
+    try:
+        email_service.send_login_code(data.email, code)
+    except email_service.EmailSendError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Couldn't send the email, try again shortly",
+        ) from None
     return {"detail": "If the address is valid, a code is on its way"}
 
 
