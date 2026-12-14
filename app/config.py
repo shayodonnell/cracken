@@ -1,8 +1,21 @@
-from pydantic_settings import BaseSettings
+from typing import Annotated, Literal
+
+from pydantic import field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# The placeholder SECRET_KEY shipped in .env.example. Anyone can read it on
+# GitHub, so tokens signed with it could be forged: never run with it.
+EXAMPLE_SECRET_KEY = "your-secret-key-here-generate-with-openssl-rand-hex-32"
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)
+
+    # "development" (default) or "production". Production turns on the
+    # safety checks below and hides the API docs unless asked for.
+    ENVIRONMENT: Literal["development", "production"] = "development"
 
     # Database
     DATABASE_URL: str
@@ -16,9 +29,49 @@ class Settings(BaseSettings):
     API_V1_PREFIX: str = "/api/v1"
     DEBUG: bool = False
 
-    class Config:
-        env_file = ".env"
-        case_sensitive = True
+    # Show /docs, /redoc and /openapi.json. Unset means: on in development,
+    # off in production.
+    DOCS_ENABLED: bool | None = None
+
+    # Browser origins allowed to call the API (CORS), as a comma-separated
+    # list, e.g. "https://app.example.com,http://localhost:3000".
+    # Empty means no cross-origin browser requests are allowed.
+    # NoDecode: read the raw string ourselves instead of expecting JSON.
+    CORS_ORIGINS: Annotated[list[str], NoDecode] = []
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def split_origins(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [o.strip().rstrip("/") for o in value.split(",") if o.strip()]
+        return value
+
+    @field_validator("SECRET_KEY")
+    @classmethod
+    def reject_example_secret_key(cls, value: str) -> str:
+        if value == EXAMPLE_SECRET_KEY:
+            raise ValueError(
+                "SECRET_KEY is still the example value from .env.example. "
+                "Generate your own with: openssl rand -hex 32"
+            )
+        return value
+
+    @model_validator(mode="after")
+    def check_production(self) -> "Settings":
+        if self.ENVIRONMENT == "production":
+            if self.DEBUG:
+                raise ValueError("DEBUG must be off when ENVIRONMENT=production")
+            if "*" in self.CORS_ORIGINS:
+                raise ValueError(
+                    "CORS_ORIGINS must list real origins, not '*', in production"
+                )
+        return self
+
+    @property
+    def docs_enabled(self) -> bool:
+        if self.DOCS_ENABLED is not None:
+            return self.DOCS_ENABLED
+        return self.ENVIRONMENT != "production"
 
 
 # Create a global settings instance
