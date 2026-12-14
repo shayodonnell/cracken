@@ -4,12 +4,12 @@ first time, and both find the same account for the same (verified) email."""
 
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.config import settings
-from app.core import apple, clock
+from app.core import apple, clock, rate_limit
 from app.core.security import (
     create_access_token,
     email_code_matches,
@@ -46,14 +46,22 @@ def _default_name(email: str) -> str:
     return email.split("@", 1)[0][:100]
 
 
-@router.post("/email/start", status_code=status.HTTP_202_ACCEPTED)
-def start_email_sign_in(data: EmailCodeRequest, db: Session = Depends(get_db)):
+TOO_MANY = {429: {"description": "Too many requests, try again later"}}
+
+
+@router.post("/email/start", status_code=status.HTTP_202_ACCEPTED, responses=TOO_MANY)
+def start_email_sign_in(
+    data: EmailCodeRequest, request: Request, db: Session = Depends(get_db)
+):
     """
     Email a 6-digit sign-in code. Works for new and existing accounts alike,
     so the response never reveals whether the email has an account.
 
-    Asking again replaces the previous code.
+    Asking again replaces the previous code. Limited per email address and
+    per client IP.
     """
+    rate_limit.hit(db, rate_limit.EMAIL_START_PER_IP, rate_limit.client_ip(request))
+    rate_limit.hit(db, rate_limit.EMAIL_START_PER_EMAIL, data.email)
     code = generate_email_code()
     login_code = (
         db.query(EmailLoginCode).filter(EmailLoginCode.email == data.email).first()
@@ -75,16 +83,19 @@ def start_email_sign_in(data: EmailCodeRequest, db: Session = Depends(get_db)):
 @router.post(
     "/email/verify",
     response_model=Token,
-    responses={400: {"description": "Invalid or expired code"}},
+    responses={400: {"description": "Invalid or expired code"}, **TOO_MANY},
 )
-def verify_email_sign_in(data: EmailCodeVerify, db: Session = Depends(get_db)):
+def verify_email_sign_in(
+    data: EmailCodeVerify, request: Request, db: Session = Depends(get_db)
+):
     """
     Sign in with the emailed code. Creates the account if the email is new
     (using `name`, or the part of the email before the @).
 
     A code works once, for EMAIL_CODE_EXPIRE_MINUTES, and stops working after
-    EMAIL_CODE_MAX_ATTEMPTS wrong guesses.
+    EMAIL_CODE_MAX_ATTEMPTS wrong guesses. Limited per client IP.
     """
+    rate_limit.hit(db, rate_limit.EMAIL_VERIFY_PER_IP, rate_limit.client_ip(request))
     invalid = HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired code"
     )
@@ -127,16 +138,20 @@ def verify_email_sign_in(data: EmailCodeVerify, db: Session = Depends(get_db)):
         401: {"description": "Invalid Apple identity token"},
         400: {"description": "Apple did not share an email for a new account"},
         409: {"description": "Email belongs to an account linked to another Apple ID"},
+        **TOO_MANY,
     },
 )
-def sign_in_with_apple(data: AppleSignIn, db: Session = Depends(get_db)):
+def sign_in_with_apple(
+    data: AppleSignIn, request: Request, db: Session = Depends(get_db)
+):
     """
     Sign in with Apple. Finds the account by Apple ID, or else by the
     (verified) email Apple shares, linking the two; otherwise creates one.
 
     Apple only shares the person's name with the app on their first sign-in,
-    so the app should pass it on then.
+    so the app should pass it on then. Limited per client IP.
     """
+    rate_limit.hit(db, rate_limit.APPLE_PER_IP, rate_limit.client_ip(request))
     try:
         identity = apple.verify_identity_token(data.identity_token, data.nonce)
     except apple.AppleTokenError:

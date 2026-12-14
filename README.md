@@ -211,6 +211,11 @@ Set `ENVIRONMENT=production`. The app then:
 - refuses to start if `DEBUG=True`, or if `CORS_ORIGINS` contains `*`
 - hides `/docs`, `/redoc` and `/openapi.json` (set `DOCS_ENABLED=True` to keep them)
 
+Rate limits (sign-in, joining groups, nudges) count requests per client IP. Behind a
+reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's address so uvicorn sees the real
+client IP; otherwise every request looks like it comes from the proxy.
+`RATE_LIMIT_ENABLED=False` turns the limits off.
+
 `CORS_ORIGINS` is a comma-separated list of the browser origins allowed to call the API,
 for example `https://app.example.com`. Leave it empty to allow none.
 
