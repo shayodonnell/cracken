@@ -1,10 +1,23 @@
 name: Docker
 
 # Build the API image and check that `docker compose up` really serves the API
+# On pull requests, only when something the image or the stack is built from
+# changes. Every push to main still runs it, to catch anything the filter misses.
 on:
   pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - docker-compose.yml
+      - requirements.txt
+      - .github/workflows/docker.yml
   push:
     branches: [main]
+
+# A new push to a pull request cancels that PR's run still in progress
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   compose-smoke-test:
