@@ -9,6 +9,11 @@ from sqlalchemy.orm import Session
 
 from app.api.v1 import auth, completions, groups, nudges, tasks
 from app.config import Settings, settings
+from app.core.observability import (
+    RequestContextMiddleware,
+    configure_logging,
+    init_error_tracking,
+)
 from app.database import get_db
 
 
@@ -31,9 +36,16 @@ def build_app(config: Settings) -> FastAPI:
             allow_credentials=False,
             allow_methods=["*"],
             allow_headers=["*"],
+            # Lets a browser client read the ID to quote in bug reports
+            expose_headers=["X-Request-ID"],
         )
+    # Added last, so it wraps everything else and sees every request
+    app.add_middleware(RequestContextMiddleware)
     return app
 
+
+configure_logging(settings)
+init_error_tracking(settings)
 
 # Create FastAPI application instance
 app = build_app(settings)

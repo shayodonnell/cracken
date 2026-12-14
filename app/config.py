@@ -63,6 +63,17 @@ class Settings(BaseSettings):
     # NoDecode: read the raw string ourselves instead of expecting JSON.
     CORS_ORIGINS: Annotated[list[str], NoDecode] = []
 
+    # Logging (app/core/observability.py). LOG_FORMAT unset means: JSON in
+    # production, plain text in development.
+    LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    LOG_FORMAT: Literal["json", "text"] | None = None
+
+    # Error tracking. Unset SENTRY_DSN means errors are only logged.
+    SENTRY_DSN: str | None = None
+    SENTRY_RELEASE: str | None = None
+    # Share of requests traced for performance (0 = errors only)
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.0
+
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def split_origins(cls, value: object) -> object:
@@ -111,6 +122,12 @@ class Settings(BaseSettings):
         if self.DOCS_ENABLED is not None:
             return self.DOCS_ENABLED
         return self.ENVIRONMENT != "production"
+
+    @property
+    def log_format(self) -> str:
+        if self.LOG_FORMAT is not None:
+            return self.LOG_FORMAT
+        return "json" if self.ENVIRONMENT == "production" else "text"
 
 
 # Create a global settings instance
