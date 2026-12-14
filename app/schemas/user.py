@@ -76,12 +76,25 @@ class AccountDelete(BaseModel):
 
 
 class Token(BaseModel):
-    """Schema for JWT token response."""
+    """Tokens from signing in or refreshing.
+
+    Send access_token as a Bearer token; it lasts ACCESS_TOKEN_EXPIRE_MINUTES.
+    When it runs out, swap refresh_token for new tokens at /auth/refresh.
+    """
 
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
+    # Seconds until access_token runs out
+    expires_in: int
     # True when this sign-in created the account (the app can ask for a name)
     is_new_user: bool = False
+
+
+class RefreshRequest(BaseModel):
+    """A refresh token, to swap for new tokens or to revoke."""
+
+    refresh_token: str = Field(min_length=1, max_length=200)
 
 
 class TokenData(BaseModel):

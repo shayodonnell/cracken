@@ -1,4 +1,4 @@
-"""Security utilities: JWT tokens and one-time email codes."""
+"""Security utilities: JWT access tokens, refresh tokens and one-time email codes."""
 
 import hashlib
 import hmac
@@ -79,3 +79,18 @@ def decode_token(token: str) -> dict[str, Any]:
     """
     payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
     return payload
+
+
+def generate_refresh_token() -> str:
+    """A random, URL-safe refresh token (256 bits)."""
+    return secrets.token_urlsafe(32)
+
+
+def hash_refresh_token(token: str) -> str:
+    """
+    SHA-256 of a refresh token, for storing and looking it up.
+
+    Unlike email codes, refresh tokens are long and random, so a plain hash
+    can't be reversed by guessing.
+    """
+    return hashlib.sha256(token.encode()).hexdigest()

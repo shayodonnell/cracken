@@ -238,3 +238,14 @@ def test_private_key_newlines_unescaped():
         DATABASE_URL="postgresql://x", SECRET_KEY="k" * 32, APPLE_PRIVATE_KEY=escaped
     )
     assert s.APPLE_PRIVATE_KEY == _ec_pem
+
+
+def test_refresh_tokens_stop_working(client):
+    tokens = sign_in(client, "erin@example.com")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    assert client.delete(ME, headers=headers).status_code == 204
+
+    r = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": tokens["refresh_token"]}
+    )
+    assert r.status_code == 401

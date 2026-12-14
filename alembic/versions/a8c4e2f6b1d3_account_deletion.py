@@ -1,7 +1,7 @@
 """Let accounts be deleted
 
 Revision ID: a8c4e2f6b1d3
-Revises: f2b7d4a9c1e6
+Revises: a8c2e6f4b1d3
 Create Date: 2026-12-14 22:30:00.000000
 
 When a user is deleted, the completions they logged stay in the group's
@@ -17,7 +17,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "a8c4e2f6b1d3"
-down_revision: Union[str, Sequence[str], None] = "f2b7d4a9c1e6"
+down_revision: Union[str, Sequence[str], None] = "a8c2e6f4b1d3"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
