@@ -24,7 +24,6 @@ os.environ.setdefault("SECRET_KEY", "test-secret-key")
 from datetime import datetime  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-import bcrypt  # noqa: E402
 import pytest  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -35,6 +34,7 @@ from alembic import command  # noqa: E402
 from app.core import clock  # noqa: E402
 from app.database import engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services import email as email_service  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -49,23 +49,18 @@ def database_schema():
     yield
 
 
-@pytest.fixture(scope="session", autouse=True)
-def fast_password_hashing():
-    """
-    Hash passwords with bcrypt's minimum cost (4) instead of the default (12).
+# Sign-in codes "emailed" during the current test, by address (latest wins)
+sent_codes: dict[str, str] = {}
 
-    Every test registers and logs in users, and a full-cost hash takes about
-    a quarter of a second, which made password hashing most of the test run.
-    Only the cost changes; hashes are still real bcrypt and checked as usual.
-    """
-    real_gensalt = bcrypt.gensalt
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(
-            bcrypt,
-            "gensalt",
-            lambda rounds=4, prefix=b"2b": real_gensalt(rounds, prefix),
-        )
-        yield
+
+@pytest.fixture(autouse=True)
+def outbox(monkeypatch):
+    """Capture sign-in codes instead of sending them: outbox["a@b.com"] -> code."""
+    sent_codes.clear()
+    monkeypatch.setattr(
+        email_service, "send_login_code", lambda e, c: sent_codes.__setitem__(e, c)
+    )
+    return sent_codes
 
 
 @pytest.fixture
@@ -102,28 +97,23 @@ def set_now(monkeypatch):
     return _set
 
 
+def sign_in(client: TestClient, email: str, name: str | None = None) -> dict:
+    """Sign in with an email code; returns the token response."""
+    response = client.post("/api/v1/auth/email/start", json={"email": email})
+    assert response.status_code == 202, response.text
+    body = {"email": email, "code": sent_codes[email.lower()]}
+    if name:
+        body["name"] = name
+    response = client.post("/api/v1/auth/email/verify", json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 class Member:
-    """A registered user, with headers for making requests as them."""
+    """A signed-up user, with headers for making requests as them."""
 
     def __init__(self, client: TestClient, name: str):
-        email = f"{name.lower()}@example.com"
-        password = "password123"
-        response = client.post(
-            "/api/v1/auth/register",
-            json={
-                "email": email,
-                "name": name,
-                "password": password,
-            },
-        )
-        assert response.status_code == 201, response.text
-        token = client.post(
-            "/api/v1/auth/login",
-            data={
-                "username": email,
-                "password": password,
-            },
-        ).json()["access_token"]
+        token = sign_in(client, f"{name.lower()}@example.com", name)["access_token"]
         self.headers = {"Authorization": f"Bearer {token}"}
         self.id = client.get("/api/v1/auth/me", headers=self.headers).json()["id"]
         self.name = name

@@ -24,6 +24,17 @@ class Settings(BaseSettings):
     SECRET_KEY: str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
 
+    # Sign in with Apple: the app's bundle ID(s), comma-separated. Apple's
+    # identity tokens must be issued for one of these.
+    APPLE_CLIENT_IDS: Annotated[list[str], NoDecode] = []
+
+    # Email sign-in codes
+    # "console" logs codes instead of sending them. In production it logs
+    # only that a code wasn't sent, so codes never end up in server logs.
+    EMAIL_BACKEND: Literal["console"] = "console"
+    EMAIL_CODE_EXPIRE_MINUTES: int = 10
+    EMAIL_CODE_MAX_ATTEMPTS: int = 5
+
     # Application
     PROJECT_NAME: str = "Cracken API"
     API_V1_PREFIX: str = "/api/v1"
@@ -44,6 +55,13 @@ class Settings(BaseSettings):
     def split_origins(cls, value: object) -> object:
         if isinstance(value, str):
             return [o.strip().rstrip("/") for o in value.split(",") if o.strip()]
+        return value
+
+    @field_validator("APPLE_CLIENT_IDS", mode="before")
+    @classmethod
+    def split_client_ids(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [c.strip() for c in value.split(",") if c.strip()]
         return value
 
     @field_validator("SECRET_KEY")

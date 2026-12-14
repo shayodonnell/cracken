@@ -1,9 +1,11 @@
-"""Security utilities for password hashing and JWT token management."""
+"""Security utilities: JWT tokens and one-time email codes."""
 
+import hashlib
+import hmac
+import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-import bcrypt
 import jwt
 
 from app.config import settings
@@ -12,37 +14,24 @@ from app.config import settings
 ALGORITHM = "HS256"
 
 
-def hash_password(password: str) -> str:
+def generate_email_code() -> str:
+    """A random 6-digit code, e.g. "042917"."""
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def hash_email_code(email: str, code: str) -> str:
     """
-    Hash a plain text password using bcrypt.
+    HMAC of a code, tied to the email it was sent to.
 
-    Args:
-        password: Plain text password
-
-    Returns:
-        Hashed password string
+    A fast keyed hash is enough here: codes expire in minutes and allow only
+    a few guesses, and without SECRET_KEY the stored hashes can't be checked.
     """
-    # Convert password to bytes and hash it
-    password_bytes = password.encode("utf-8")
-    salt = bcrypt.gensalt()
-    hashed = bcrypt.hashpw(password_bytes, salt)
-    return hashed.decode("utf-8")
+    message = f"{email}:{code}".encode()
+    return hmac.new(settings.SECRET_KEY.encode(), message, hashlib.sha256).hexdigest()
 
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """
-    Verify a plain text password against a hashed password.
-
-    Args:
-        plain_password: Plain text password to verify
-        hashed_password: Hashed password from database
-
-    Returns:
-        True if password matches, False otherwise
-    """
-    password_bytes = plain_password.encode("utf-8")
-    hashed_bytes = hashed_password.encode("utf-8")
-    return bcrypt.checkpw(password_bytes, hashed_bytes)
+def email_code_matches(email: str, code: str, code_hash: str) -> bool:
+    return hmac.compare_digest(hash_email_code(email, code), code_hash)
 
 
 def create_access_token(

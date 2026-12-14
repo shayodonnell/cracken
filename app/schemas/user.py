@@ -1,8 +1,12 @@
-"""Pydantic schemas for User model."""
+"""Pydantic schemas for User model and sign-in."""
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+
+def _lower(value: object) -> object:
+    return value.strip().lower() if isinstance(value, str) else value
 
 
 class UserBase(BaseModel):
@@ -12,29 +16,14 @@ class UserBase(BaseModel):
     name: str
 
 
-class UserCreate(UserBase):
-    """Schema for creating a new user."""
-
-    password: str
-
-
-class UserLogin(BaseModel):
-    """Schema for user login."""
-
-    email: EmailStr
-    password: str
-
-
 class UserUpdate(BaseModel):
     """Schema for updating user information."""
 
-    email: EmailStr | None = None
     name: str | None = None
-    password: str | None = None
 
 
 class UserResponse(UserBase):
-    """Schema for user responses (excludes password)."""
+    """Schema for user responses."""
 
     id: int
     created_at: datetime
@@ -43,11 +32,42 @@ class UserResponse(UserBase):
     model_config = ConfigDict(from_attributes=True)
 
 
+class EmailCodeRequest(BaseModel):
+    """Ask for a sign-in code to be emailed."""
+
+    email: EmailStr
+
+    _lower_email = field_validator("email", mode="before")(_lower)
+
+
+class EmailCodeVerify(BaseModel):
+    """Sign in with the code from the email."""
+
+    email: EmailStr
+    code: str = Field(pattern=r"^\d{6}$")
+    # Used only if this creates a new account; defaults to the email's name part
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+
+    _lower_email = field_validator("email", mode="before")(_lower)
+
+
+class AppleSignIn(BaseModel):
+    """Sign in with Apple, from the app's ASAuthorizationAppleIDCredential."""
+
+    identity_token: str
+    # The raw nonce the app generated (its SHA-256 went to Apple)
+    nonce: str | None = None
+    # Apple only gives the app the person's name the first time they sign in
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+
+
 class Token(BaseModel):
     """Schema for JWT token response."""
 
     access_token: str
     token_type: str = "bearer"
+    # True when this sign-in created the account (the app can ask for a name)
+    is_new_user: bool = False
 
 
 class TokenData(BaseModel):

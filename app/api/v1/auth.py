@@ -1,100 +1,178 @@
-"""Authentication endpoints for registration and login."""
+"""Sign-in endpoints. There are no passwords: people sign in with Apple, or
+with a 6-digit code sent to their email. Either way creates the account the
+first time, and both find the same account for the same (verified) email."""
+
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.security import create_access_token, hash_password, verify_password
+from app.config import settings
+from app.core import apple, clock
+from app.core.security import (
+    create_access_token,
+    email_code_matches,
+    generate_email_code,
+    hash_email_code,
+)
 from app.database import get_db
+from app.models.email_login_code import EmailLoginCode
 from app.models.user import User
-from app.schemas.user import Token, UserCreate, UserResponse
+from app.schemas.user import (
+    AppleSignIn,
+    EmailCodeRequest,
+    EmailCodeVerify,
+    Token,
+    UserResponse,
+)
+from app.services import email as email_service
 
 router = APIRouter()
 
 
-@router.post(
-    "/register",
-    response_model=Token,
-    status_code=status.HTTP_201_CREATED,
-    responses={400: {"description": "Email already registered"}},
-)
-def register(user_data: UserCreate, db: Session = Depends(get_db)):
+def _token_for(user: User, is_new_user: bool) -> dict:
+    # sub must be a string for JWT
+    access_token = create_access_token(data={"sub": str(user.id), "email": user.email})
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "is_new_user": is_new_user,
+    }
+
+
+def _default_name(email: str) -> str:
+    return email.split("@", 1)[0][:100]
+
+
+@router.post("/email/start", status_code=status.HTTP_202_ACCEPTED)
+def start_email_sign_in(data: EmailCodeRequest, db: Session = Depends(get_db)):
     """
-    Register a new user account.
+    Email a 6-digit sign-in code. Works for new and existing accounts alike,
+    so the response never reveals whether the email has an account.
 
-    Args:
-        user_data: User registration data (email, password, name)
-        db: Database session
-
-    Returns:
-        JWT token for the newly created user
-
-    Raises:
-        HTTPException: If email already exists
+    Asking again replaces the previous code.
     """
-    # Check if user with this email already exists
-    existing_user = db.query(User).filter(User.email == user_data.email).first()
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered"
-        )
-
-    # Create new user with hashed password
-    new_user = User(
-        email=user_data.email,
-        name=user_data.name,
-        hashed_password=hash_password(user_data.password),
+    code = generate_email_code()
+    login_code = (
+        db.query(EmailLoginCode).filter(EmailLoginCode.email == data.email).first()
     )
-
-    db.add(new_user)
+    if login_code is None:
+        login_code = EmailLoginCode(email=data.email)
+        db.add(login_code)
+    login_code.code_hash = hash_email_code(data.email, code)
+    login_code.expires_at = clock.utcnow() + timedelta(
+        minutes=settings.EMAIL_CODE_EXPIRE_MINUTES
+    )
+    login_code.attempts = 0
     db.commit()
-    db.refresh(new_user)
 
-    # Create access token (sub must be a string for JWT)
-    access_token = create_access_token(
-        data={"sub": str(new_user.id), "email": new_user.email}
-    )
-
-    return {"access_token": access_token, "token_type": "bearer"}
+    email_service.send_login_code(data.email, code)
+    return {"detail": "If the address is valid, a code is on its way"}
 
 
 @router.post(
-    "/login",
+    "/email/verify",
     response_model=Token,
-    responses={401: {"description": "Incorrect email or password"}},
+    responses={400: {"description": "Invalid or expired code"}},
 )
-def login(
-    form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)
-):
+def verify_email_sign_in(data: EmailCodeVerify, db: Session = Depends(get_db)):
     """
-    Login with email and password.
+    Sign in with the emailed code. Creates the account if the email is new
+    (using `name`, or the part of the email before the @).
 
-    Args:
-        form_data: OAuth2 form data containing username (email) and password
-        db: Database session
-
-    Returns:
-        JWT token for authenticated user
-
-    Raises:
-        HTTPException: If credentials are invalid
+    A code works once, for EMAIL_CODE_EXPIRE_MINUTES, and stops working after
+    EMAIL_CODE_MAX_ATTEMPTS wrong guesses.
     """
-    # Find user by email (OAuth2 uses 'username' field, we use it for email)
-    user = db.query(User).filter(User.email == form_data.username).first()
+    invalid = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired code"
+    )
+    # Lock it, so two guesses at once can't both get through
+    login_code = (
+        db.query(EmailLoginCode)
+        .filter(EmailLoginCode.email == data.email)
+        .with_for_update()
+        .first()
+    )
+    if (
+        login_code is None
+        or login_code.expires_at <= clock.utcnow()
+        or login_code.attempts >= settings.EMAIL_CODE_MAX_ATTEMPTS
+    ):
+        raise invalid
 
-    # Verify user exists and password is correct
-    if not user or not verify_password(form_data.password, user.hashed_password):
+    if not email_code_matches(data.email, data.code, login_code.code_hash):
+        login_code.attempts += 1
+        db.commit()
+        raise invalid
+
+    # Used up
+    db.delete(login_code)
+
+    user = db.query(User).filter(User.email == data.email).first()
+    is_new_user = user is None
+    if is_new_user:
+        user = User(email=data.email, name=data.name or _default_name(data.email))
+        db.add(user)
+    db.commit()
+    db.refresh(user)
+    return _token_for(user, is_new_user)
+
+
+@router.post(
+    "/apple",
+    response_model=Token,
+    responses={
+        401: {"description": "Invalid Apple identity token"},
+        400: {"description": "Apple did not share an email for a new account"},
+        409: {"description": "Email belongs to an account linked to another Apple ID"},
+    },
+)
+def sign_in_with_apple(data: AppleSignIn, db: Session = Depends(get_db)):
+    """
+    Sign in with Apple. Finds the account by Apple ID, or else by the
+    (verified) email Apple shares, linking the two; otherwise creates one.
+
+    Apple only shares the person's name with the app on their first sign-in,
+    so the app should pass it on then.
+    """
+    try:
+        identity = apple.verify_identity_token(data.identity_token, data.nonce)
+    except apple.AppleTokenError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
-            headers={"WWW-Authenticate": "Bearer"},
+            detail="Invalid Apple identity token",
+        ) from None
+
+    user = db.query(User).filter(User.apple_sub == identity.sub).first()
+    if user is not None:
+        return _token_for(user, is_new_user=False)
+
+    if identity.email is None or not identity.email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Apple did not share a verified email",
         )
 
-    # Create access token (sub must be a string for JWT)
-    access_token = create_access_token(data={"sub": str(user.id), "email": user.email})
-
-    return {"access_token": access_token, "token_type": "bearer"}
+    user = db.query(User).filter(User.email == identity.email).first()
+    is_new_user = user is None
+    if is_new_user:
+        user = User(
+            email=identity.email,
+            name=data.name or _default_name(identity.email),
+            apple_sub=identity.sub,
+        )
+        db.add(user)
+    elif user.apple_sub is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This email's account is linked to a different Apple ID",
+        )
+    else:
+        user.apple_sub = identity.sub
+    db.commit()
+    db.refresh(user)
+    return _token_for(user, is_new_user)
 
 
 @router.get(
@@ -103,13 +181,5 @@ def login(
     responses={401: {"description": "Could not validate credentials"}},
 )
 def get_current_user_info(current_user: User = Depends(get_current_user)):
-    """
-    Get current authenticated user information.
-
-    Args:
-        current_user: Current authenticated user from JWT token
-
-    Returns:
-        User information (excludes password)
-    """
+    """Get the signed-in user's information."""
     return current_user
