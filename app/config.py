@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     EMAIL_CODE_EXPIRE_MINUTES: int = 10
     EMAIL_CODE_MAX_ATTEMPTS: int = 5
 
+    # Limits on sign-in, join-group and nudge requests (app/core/rate_limit.py)
+    RATE_LIMIT_ENABLED: bool = True
+
     # Application
     PROJECT_NAME: str = "Cracken API"
     API_V1_PREFIX: str = "/api/v1"

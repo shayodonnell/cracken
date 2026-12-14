@@ -7,6 +7,7 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_group_member, get_current_user
+from app.core import rate_limit
 from app.database import get_db
 from app.models.group import Group, group_members
 from app.models.user import User
@@ -207,6 +208,7 @@ def get_group(
         401: {"description": "Could not validate credentials"},
         404: {"description": "Invalid invite code"},
         400: {"description": "You are already a member of this group"},
+        429: {"description": "Too many join attempts, try again later"},
     },
 )
 def join_group(
@@ -228,6 +230,9 @@ def join_group(
     Raises:
         HTTPException: 404 if invite code invalid, 400 if already a member
     """
+    # Limits invite code guessing
+    rate_limit.hit(db, rate_limit.JOIN_GROUP_PER_USER, current_user.id)
+
     # Find group by invite code
     group = db.query(Group).filter(Group.invite_code == join_data.invite_code).first()
 
