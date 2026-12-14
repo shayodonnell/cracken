@@ -28,6 +28,14 @@ class Settings(BaseSettings):
     # identity tokens must be issued for one of these.
     APPLE_CLIENT_IDS: Annotated[list[str], NoDecode] = []
 
+    # Sign in with Apple key, used to revoke a person's Apple sign-in when
+    # they delete their account (Apple requires this). From the Apple
+    # developer account: team ID, the key's ID, and the .p8 key's contents.
+    # Unset means accounts are still deleted but Apple isn't told.
+    APPLE_TEAM_ID: str | None = None
+    APPLE_KEY_ID: str | None = None
+    APPLE_PRIVATE_KEY: str | None = None
+
     # Email sign-in codes
     # "console" logs codes instead of sending them. In production it logs
     # only that a code wasn't sent, so codes never end up in server logs.
@@ -65,6 +73,14 @@ class Settings(BaseSettings):
     def split_client_ids(cls, value: object) -> object:
         if isinstance(value, str):
             return [c.strip() for c in value.split(",") if c.strip()]
+        return value
+
+    @field_validator("APPLE_PRIVATE_KEY", mode="before")
+    @classmethod
+    def unescape_newlines(cls, value: object) -> object:
+        # Env vars often carry the PEM's line breaks as a literal backslash-n
+        if isinstance(value, str):
+            return value.replace("\\n", "\n")
         return value
 
     @field_validator("SECRET_KEY")

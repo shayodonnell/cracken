@@ -115,6 +115,15 @@ curl -X GET http://localhost:8000/api/v1/auth/me \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN_HERE"
 ```
 
+### Deleting an account
+
+`DELETE /api/v1/auth/me` deletes the signed-in account. The person leaves
+each group (their turns pass on, admin passes to the oldest member, and a
+group with no one left is deleted), and their logbook entries stay without
+their name. Apple accounts should send `{"apple_authorization_code": "..."}`
+from a fresh Sign in with Apple request so the server can revoke Apple
+sign-in (needs `APPLE_TEAM_ID`, `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY`).
+
 ## Demo Data
 
 One command fills the database with a demo household, "Demo House"
