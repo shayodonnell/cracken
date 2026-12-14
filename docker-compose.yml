@@ -33,7 +33,7 @@ services:
       # "postgres" is the database service's name on the compose network
       DATABASE_URL: postgresql+psycopg://cracken_user:cracken_password@postgres:5432/cracken_db
       # Local only. Set SECRET_KEY in your shell or a .env file to override.
-      SECRET_KEY: ${SECRET_KEY:-local-dev-only-not-a-secret}
+      SECRET_KEY: ${SECRET_KEY:-local-dev-only-not-a-secret-32-bytes-plus}
       DEBUG: "true"
     depends_on:
       postgres:
