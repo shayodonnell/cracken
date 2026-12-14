@@ -48,7 +48,7 @@ A FastAPI-based backend for managing household chores and task rotation among ho
 
 4. **Start PostgreSQL with Docker**
    ```bash
-   docker-compose up -d
+   docker compose up -d postgres
    ```
 
 5. **Run database migrations**
@@ -62,6 +62,22 @@ A FastAPI-based backend for managing household chores and task rotation among ho
    ```
 
 The API will be available at `http://localhost:8000`
+
+## Running with Docker
+
+To run the whole stack (database, migrations and API) in containers, with no
+Python setup on your machine:
+
+```bash
+docker compose up --build
+```
+
+This starts PostgreSQL, runs `alembic upgrade head` once in a short-lived
+`migrate` container, then starts the API on `http://localhost:8000`.
+The API image (see `Dockerfile`) runs as a non-root user and serves with
+Uvicorn worker processes; set `WEB_CONCURRENCY` to change how many (default 2).
+
+Stop everything with `docker compose down` (add `-v` to delete the data).
 
 ## API Documentation
 
@@ -147,7 +163,8 @@ cracken/
 │   ├── database.py          # Database connection
 │   └── main.py              # FastAPI application
 ├── alembic/                 # Database migrations
-├── docker-compose.yml       # PostgreSQL container
+├── Dockerfile               # API container image
+├── docker-compose.yml       # PostgreSQL, migrations and API containers
 ├── requirements.txt         # Python dependencies
 └── .env                     # Environment variables
 ```
