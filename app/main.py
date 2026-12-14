@@ -1,20 +1,42 @@
 """Main FastAPI application for Cracken API."""
 
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.v1 import auth, completions, groups, nudges, tasks
-from app.config import settings
+from app.config import Settings, settings
 from app.database import get_db
 
+
+def build_app(config: Settings) -> FastAPI:
+    """Create the FastAPI app with debug, API docs and CORS set from settings."""
+    docs = config.docs_enabled
+    app = FastAPI(
+        title=config.PROJECT_NAME,
+        debug=config.DEBUG,
+        # None turns each page off; the schema route is what the docs read
+        docs_url="/docs" if docs else None,
+        redoc_url="/redoc" if docs else None,
+        openapi_url="/openapi.json" if docs else None,
+    )
+    if config.CORS_ORIGINS:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=config.CORS_ORIGINS,
+            # Auth is a Bearer token header, not cookies
+            allow_credentials=False,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+    return app
+
+
 # Create FastAPI application instance
-app = FastAPI(
-    title=settings.PROJECT_NAME,
-    debug=settings.DEBUG,
-)
+app = build_app(settings)
 
 # Include API routers
 app.include_router(
@@ -53,7 +75,11 @@ app.include_router(
 @app.get("/")
 def root():
     """Root endpoint - API welcome message."""
-    return {"message": "Welcome to Cracken API", "docs": "/docs", "version": "1.0.0"}
+    return {
+        "message": "Welcome to Cracken API",
+        "docs": "/docs" if settings.docs_enabled else None,
+        "version": "1.0.0",
+    }
 
 
 @app.get("/health")

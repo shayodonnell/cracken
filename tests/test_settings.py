@@ -1,0 +1,89 @@
+"""Production settings: CORS origins, debug, API docs and the SECRET_KEY check."""
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from app.config import EXAMPLE_SECRET_KEY, Settings
+from app.main import build_app
+
+
+def make_settings(**overrides) -> Settings:
+    """Settings from these values only, ignoring any .env file."""
+    values = {"DATABASE_URL": "postgresql+psycopg://x@localhost/x", "SECRET_KEY": "k"}
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
+
+
+def test_cors_origins_read_from_comma_separated_string(monkeypatch):
+    monkeypatch.setenv(
+        "CORS_ORIGINS", "https://app.example.com, http://localhost:3000/"
+    )
+    settings = make_settings()
+    assert settings.CORS_ORIGINS == ["https://app.example.com", "http://localhost:3000"]
+
+
+def test_cors_origins_default_to_none_allowed(monkeypatch):
+    monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    assert make_settings().CORS_ORIGINS == []
+
+
+def test_allowed_origin_gets_cors_headers():
+    app = build_app(make_settings(CORS_ORIGINS="https://app.example.com"))
+    client = TestClient(app)
+    response = client.options(
+        "/anything",
+        headers={
+            "Origin": "https://app.example.com",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://app.example.com"
+
+
+def test_other_origin_is_refused():
+    app = build_app(make_settings(CORS_ORIGINS="https://app.example.com"))
+    client = TestClient(app)
+    response = client.options(
+        "/anything",
+        headers={
+            "Origin": "https://evil.example",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_example_secret_key_is_refused():
+    with pytest.raises(ValidationError, match="example value"):
+        make_settings(SECRET_KEY=EXAMPLE_SECRET_KEY)
+
+
+def test_debug_is_refused_in_production():
+    with pytest.raises(ValidationError, match="DEBUG"):
+        make_settings(ENVIRONMENT="production", DEBUG=True)
+
+
+def test_wildcard_origin_is_refused_in_production():
+    with pytest.raises(ValidationError, match="CORS_ORIGINS"):
+        make_settings(ENVIRONMENT="production", CORS_ORIGINS="*")
+
+
+def test_docs_on_in_development_by_default():
+    client = TestClient(build_app(make_settings()))
+    assert client.get("/docs").status_code == 200
+    assert client.get("/openapi.json").status_code == 200
+
+
+def test_docs_off_in_production_by_default():
+    client = TestClient(build_app(make_settings(ENVIRONMENT="production")))
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
+
+
+def test_docs_can_be_turned_on_in_production():
+    settings = make_settings(ENVIRONMENT="production", DOCS_ENABLED=True)
+    client = TestClient(build_app(settings))
+    assert client.get("/docs").status_code == 200
