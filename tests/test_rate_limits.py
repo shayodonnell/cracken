@@ -74,6 +74,13 @@ def test_apple_limited_per_ip(client):
     assert_limited(client.post(APPLE, json=body))
 
 
+def test_refresh_limited_per_ip(client):
+    body = {"refresh_token": "not-a-token"}
+    for _ in range(rate_limit.REFRESH_PER_IP.limit):
+        assert client.post("/api/v1/auth/refresh", json=body).status_code == 401
+    assert_limited(client.post("/api/v1/auth/refresh", json=body))
+
+
 def test_join_group_limited_per_user(client, house):
     bad = {"invite_code": "NOPE1234"}
     for _ in range(rate_limit.JOIN_GROUP_PER_USER.limit - 1):  # house used one
