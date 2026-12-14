@@ -38,10 +38,14 @@ class Settings(BaseSettings):
     APPLE_KEY_ID: str | None = None
     APPLE_PRIVATE_KEY: str | None = None
 
-    # Email sign-in codes
-    # "console" logs codes instead of sending them. In production it logs
-    # only that a code wasn't sent, so codes never end up in server logs.
-    EMAIL_BACKEND: Literal["console"] = "console"
+    # Email sign-in codes (app/services/email.py)
+    # "console" logs codes instead of sending them (development and tests);
+    # production refuses it. "resend" sends them through Resend, from
+    # EMAIL_FROM (an address on a domain verified in Resend, optionally as
+    # "Cracken <signin@example.com>") using RESEND_API_KEY.
+    EMAIL_BACKEND: Literal["console", "resend"] = "console"
+    EMAIL_FROM: str | None = None
+    RESEND_API_KEY: str | None = None
     EMAIL_CODE_EXPIRE_MINUTES: int = 10
     EMAIL_CODE_MAX_ATTEMPTS: int = 5
 
@@ -114,6 +118,21 @@ class Settings(BaseSettings):
             if "*" in self.CORS_ORIGINS:
                 raise ValueError(
                     "CORS_ORIGINS must list real origins, not '*', in production"
+                )
+            if self.EMAIL_BACKEND == "console":
+                raise ValueError(
+                    "EMAIL_BACKEND=console can't send sign-in codes: set "
+                    "EMAIL_BACKEND=resend in production"
+                )
+        if self.EMAIL_BACKEND == "resend":
+            missing = [
+                name
+                for name in ("RESEND_API_KEY", "EMAIL_FROM")
+                if not getattr(self, name)
+            ]
+            if missing:
+                raise ValueError(
+                    f"EMAIL_BACKEND=resend needs {' and '.join(missing)} set"
                 )
         return self
 

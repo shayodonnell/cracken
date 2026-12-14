@@ -19,6 +19,15 @@ from app.services import email as email_service
 real_send_login_code = email_service.send_login_code
 
 
+# What production needs to start (a real email backend)
+PRODUCTION = {
+    "ENVIRONMENT": "production",
+    "EMAIL_BACKEND": "resend",
+    "RESEND_API_KEY": "re_test",
+    "EMAIL_FROM": "Cracken <signin@example.com>",
+}
+
+
 def make_settings(**overrides) -> Settings:
     values = {"DATABASE_URL": "postgresql+psycopg://x@localhost/x", "SECRET_KEY": "k"}
     values.update(overrides)
@@ -114,7 +123,7 @@ def test_unhandled_error_is_a_500_naming_the_request_id(json_log):
 
 def test_log_format_defaults_to_json_in_production_only():
     assert make_settings().log_format == "text"
-    assert make_settings(ENVIRONMENT="production").log_format == "json"
+    assert make_settings(**PRODUCTION).log_format == "json"
     assert make_settings(LOG_FORMAT="json").log_format == "json"
 
 

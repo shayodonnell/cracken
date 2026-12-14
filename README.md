@@ -232,8 +232,13 @@ The app refuses to start while `SECRET_KEY` is still the example value from `.en
 
 Set `ENVIRONMENT=production`. The app then:
 
-- refuses to start if `DEBUG=True`, or if `CORS_ORIGINS` contains `*`
+- refuses to start if `DEBUG=True`, if `CORS_ORIGINS` contains `*`, or if `EMAIL_BACKEND=console`
 - hides `/docs`, `/redoc` and `/openapi.json` (set `DOCS_ENABLED=True` to keep them)
+
+Sign-in codes are emailed through [Resend](https://resend.com): set `EMAIL_BACKEND=resend`,
+`RESEND_API_KEY`, and `EMAIL_FROM` (an address on a domain verified in Resend, e.g.
+`Cracken <signin@yourdomain.com>`). If Resend refuses or can't be reached,
+`POST /auth/email/start` answers 503 and the reason is logged.
 
 Rate limits (sign-in, joining groups, nudges) count requests per client IP. Behind a
 reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's address so uvicorn sees the real
