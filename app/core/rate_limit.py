@@ -35,6 +35,8 @@ EMAIL_START_PER_IP = Limit("email-start:ip", 20, timedelta(hours=1))
 # guessing across many addresses from one client
 EMAIL_VERIFY_PER_IP = Limit("email-verify:ip", 30, timedelta(minutes=15))
 APPLE_PER_IP = Limit("apple:ip", 30, timedelta(minutes=15))
+# Refresh tokens are long random strings; this just stops hammering
+REFRESH_PER_IP = Limit("refresh:ip", 60, timedelta(minutes=15))
 # Invite code guessing
 JOIN_GROUP_PER_USER = Limit("join:user", 10, timedelta(hours=1))
 # On top of the once-a-day-per-turn cooldown

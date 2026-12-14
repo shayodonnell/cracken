@@ -1,10 +1,16 @@
 """Sign-in endpoints. There are no passwords: people sign in with Apple, or
 with a 6-digit code sent to their email. Either way creates the account the
-first time, and both find the same account for the same (verified) email."""
+first time, and both find the same account for the same (verified) email.
 
+Signing in returns a short-lived access token and a long-lived refresh token.
+/refresh swaps the refresh token for new ones (the old one stops working),
+and /logout revokes it."""
+
+import secrets
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -14,15 +20,19 @@ from app.core.security import (
     create_access_token,
     email_code_matches,
     generate_email_code,
+    generate_refresh_token,
     hash_email_code,
+    hash_refresh_token,
 )
 from app.database import get_db
 from app.models.email_login_code import EmailLoginCode
+from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.schemas.user import (
     AppleSignIn,
     EmailCodeRequest,
     EmailCodeVerify,
+    RefreshRequest,
     Token,
     UserResponse,
     UserUpdate,
@@ -32,14 +42,47 @@ from app.services import email as email_service
 router = APIRouter()
 
 
-def _token_for(user: User, is_new_user: bool) -> dict:
+def _token_for(
+    db: Session, user: User, is_new_user: bool, family_id: str | None = None
+) -> dict:
+    """Issue an access token and a refresh token, and commit.
+
+    A new sign-in starts a new refresh token family; /refresh passes the
+    family of the token it replaces.
+    """
+    now = clock.utcnow()
+    refresh_token = generate_refresh_token()
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_refresh_token(refresh_token),
+            family_id=family_id or secrets.token_hex(16),
+            expires_at=now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        )
+    )
+    # Tidy up this user's dead tokens while we're here
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id, RefreshToken.expires_at <= now
+    ).delete(synchronize_session=False)
+    db.commit()
+
     # sub must be a string for JWT
     access_token = create_access_token(data={"sub": str(user.id), "email": user.email})
     return {
         "access_token": access_token,
+        "refresh_token": refresh_token,
         "token_type": "bearer",
+        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         "is_new_user": is_new_user,
     }
+
+
+def _revoke_family(db: Session, family_id: str) -> None:
+    db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.family_id == family_id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=clock.utcnow())
+    )
 
 
 def _default_name(email: str) -> str:
@@ -128,7 +171,7 @@ def verify_email_sign_in(
         db.add(user)
     db.commit()
     db.refresh(user)
-    return _token_for(user, is_new_user)
+    return _token_for(db, user, is_new_user)
 
 
 @router.post(
@@ -162,7 +205,7 @@ def sign_in_with_apple(
 
     user = db.query(User).filter(User.apple_sub == identity.sub).first()
     if user is not None:
-        return _token_for(user, is_new_user=False)
+        return _token_for(db, user, is_new_user=False)
 
     if identity.email is None or not identity.email_verified:
         raise HTTPException(
@@ -188,7 +231,71 @@ def sign_in_with_apple(
         user.apple_sub = identity.sub
     db.commit()
     db.refresh(user)
-    return _token_for(user, is_new_user)
+    return _token_for(db, user, is_new_user)
+
+
+@router.post(
+    "/refresh",
+    response_model=Token,
+    responses={401: {"description": "Invalid refresh token"}, **TOO_MANY},
+)
+def refresh_tokens(
+    data: RefreshRequest, request: Request, db: Session = Depends(get_db)
+):
+    """
+    Swap a refresh token for a new access token and a new refresh token.
+    The old refresh token stops working, so the app must keep the new one.
+
+    Reusing an old refresh token means a copy has leaked: that sign-in's
+    tokens are all revoked and the person has to sign in again. So the app
+    should never send two refreshes at once. Limited per client IP.
+    """
+    rate_limit.hit(db, rate_limit.REFRESH_PER_IP, rate_limit.client_ip(request))
+    invalid = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid refresh token",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+    # Lock it, so the same token can't be swapped twice at once
+    token = (
+        db.query(RefreshToken)
+        .filter(RefreshToken.token_hash == hash_refresh_token(data.refresh_token))
+        .with_for_update()
+        .first()
+    )
+    if token is None:
+        raise invalid
+    if token.revoked_at is not None:
+        _revoke_family(db, token.family_id)
+        db.commit()
+        raise invalid
+    if token.expires_at <= clock.utcnow():
+        raise invalid
+
+    token.revoked_at = clock.utcnow()
+    user = db.get(User, token.user_id)
+    return _token_for(db, user, is_new_user=False, family_id=token.family_id)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(data: RefreshRequest, db: Session = Depends(get_db)):
+    """
+    Sign out on this device: revoke the refresh token (and any it was
+    rotated from). Needs no access token, so it works after that has run
+    out. Unknown or already-revoked tokens are fine too.
+
+    Access tokens already issued keep working until they run out, so the
+    app should throw its copy away.
+    """
+    token = (
+        db.query(RefreshToken)
+        .filter(RefreshToken.token_hash == hash_refresh_token(data.refresh_token))
+        .first()
+    )
+    if token is not None:
+        _revoke_family(db, token.family_id)
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
