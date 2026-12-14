@@ -219,6 +219,19 @@ client IP; otherwise every request looks like it comes from the proxy.
 `CORS_ORIGINS` is a comma-separated list of the browser origins allowed to call the API,
 for example `https://app.example.com`. Leave it empty to allow none.
 
+### Logging and error tracking
+
+Logs go to stdout, one JSON object per line in production (`LOG_FORMAT=json` or `text`
+to choose; `LOG_LEVEL` sets the level). Each request gets an ID, taken from an incoming
+`X-Request-ID` header or made up, which is on every log line for that request and in the
+response's `X-Request-ID` header. An unhandled error is logged with its traceback and
+answered with a 500 that includes the request ID.
+
+Set `SENTRY_DSN` to also send unhandled errors to Sentry. Request bodies, user details
+and local variables are never sent, so sign-in codes and tokens stay out of it.
+`SENTRY_RELEASE` tags errors with a version; `SENTRY_TRACES_SAMPLE_RATE` (default 0)
+turns on performance tracing.
+
 ## Running Tests
 
 Tests run against a separate `cracken_test` database on the same PostgreSQL server,
