@@ -115,6 +115,22 @@ curl -X GET http://localhost:8000/api/v1/auth/me \
   -H "Authorization: Bearer YOUR_ACCESS_TOKEN_HERE"
 ```
 
+## Demo Data
+
+One command fills the database with a demo household, "Demo House"
+(invite code `DEMO1234`): four people (Alex, Sam, Jordan, Riley, all
+`@demo.example`) and seven tasks, with some turns overdue, a covered turn,
+a nudge and a few logbook entries.
+
+```bash
+python -m app.seed            # or, with Docker: docker compose run --rm api python -m app.seed
+python -m app.seed --reset    # delete the demo group and create it again
+```
+
+Sign in as any of them with an email code (e.g. `alex@demo.example`); in
+development the code is printed in the API's log. The script refuses to run
+when `ENVIRONMENT=production`.
+
 ## Database Management
 
 ### Create a new migration
@@ -163,6 +179,7 @@ cracken/
 │   │   └── invite_code.py   # Invite code generation
 │   ├── config.py            # Settings management
 │   ├── database.py          # Database connection
+│   ├── seed.py              # Demo data (python -m app.seed)
 │   └── main.py              # FastAPI application
 ├── alembic/                 # Database migrations
 ├── Dockerfile               # API container image
