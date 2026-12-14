@@ -1,8 +1,8 @@
 """FastAPI dependencies for authentication and database sessions."""
 
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError
 from sqlalchemy.orm import Session
 
 from app.core.security import decode_token
@@ -48,7 +48,7 @@ def get_current_user(
         # Convert string user_id to integer
         user_id = int(user_id_str)
 
-    except (JWTError, ValueError, TypeError):
+    except (jwt.InvalidTokenError, ValueError, TypeError):
         raise credentials_exception from None
 
     # Fetch user from database

@@ -1,10 +1,10 @@
 """Security utilities for password hashing and JWT token management."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import bcrypt
-from jose import jwt
+import jwt
 
 from app.config import settings
 
@@ -62,9 +62,9 @@ def create_access_token(
 
     # Set expiration time
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = datetime.now(UTC) + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(
+        expire = datetime.now(UTC) + timedelta(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
         )
 
@@ -86,7 +86,7 @@ def decode_token(token: str) -> dict[str, Any]:
         Decoded payload dictionary
 
     Raises:
-        JWTError: If token is invalid or expired
+        jwt.InvalidTokenError: If token is invalid or expired
     """
     payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
     return payload

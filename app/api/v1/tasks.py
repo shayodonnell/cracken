@@ -337,7 +337,7 @@ def update_task(
         check_schedule(schedule_type, interval_days)
     except ValueError as e:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)
         ) from e
 
     if "people_required" in update_data:
