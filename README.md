@@ -179,7 +179,21 @@ SECRET_KEY=your-secret-key-here  # Generate with: openssl rand -hex 32
 ACCESS_TOKEN_EXPIRE_MINUTES=30
 PROJECT_NAME=Cracken API
 DEBUG=True
+ENVIRONMENT=development
+CORS_ORIGINS=http://localhost:3000
 ```
+
+The app refuses to start while `SECRET_KEY` is still the example value from `.env.example`.
+
+### Production
+
+Set `ENVIRONMENT=production`. The app then:
+
+- refuses to start if `DEBUG=True`, or if `CORS_ORIGINS` contains `*`
+- hides `/docs`, `/redoc` and `/openapi.json` (set `DOCS_ENABLED=True` to keep them)
+
+`CORS_ORIGINS` is a comma-separated list of the browser origins allowed to call the API,
+for example `https://app.example.com`. Leave it empty to allow none.
 
 ## Running Tests
 
