@@ -8,13 +8,14 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Literal
 
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.models.completion import Completion
 from app.models.owed_turn import OwedTurn
-from app.models.task import SCHEDULE_RECURRING, Task
-from app.models.task_instance import INSTANCE_DONE, TaskInstance
+from app.models.task import SCHEDULE_RECURRING, Task, task_assignments
+from app.models.task_instance import INSTANCE_DONE, INSTANCE_OPEN, TaskInstance
 from app.models.user import User
 
 NextDueFrom = Literal["schedule", "completion"]
@@ -136,7 +137,132 @@ def apply_owed_turns(
     return turn, paid
 
 
+def start_after_removal(start: int, removed_index: int, new_size: int) -> int:
+    """
+    Where a turn starts once someone is taken out of the rotation.
+
+    People after the removed one shift down a place, so a start after them
+    moves back by one. A start on them now points at the next person.
+
+    Example: rotation [A, B, C], start 2 (C), B removed -> start 1 (still C)
+    """
+    if new_size == 0:
+        return 0
+    if removed_index < start:
+        start -= 1
+    return start % new_size
+
+
+def replacement_for(
+    rotation: Sequence[int], leaving: int, on_turn: Sequence[int]
+) -> int | None:
+    """
+    Who takes over a leaving person's place on a turn.
+
+    The next person after them in the rotation (wrapping around) who
+    isn't already on the turn. None if there is nobody left to take it.
+    If they aren't in the rotation, look from the top of it.
+
+    Example: rotation [A, B, C], B leaving, turn [B] -> C
+    """
+    rotation = list(rotation)
+    first = rotation.index(leaving) + 1 if leaving in rotation else 0
+    for i in range(len(rotation)):
+        user_id = rotation[(first + i) % len(rotation)]
+        if user_id != leaving and user_id not in on_turn:
+            return user_id
+    return None
+
+
 # --- Database functions ---
+
+
+def remove_from_rotations(db: Session, group_id: int, user_id: int) -> None:
+    """
+    Take someone out of every rotation in a group, e.g. when they leave it.
+
+    For each task they were in:
+    - they are removed from the rotation, and everyone after them moves up
+    - if they are on the open turn, the next person takes their place
+    - any turns owed to or by them on that task are dropped
+
+    Does not commit.
+    """
+    tasks = (
+        db.query(Task)
+        .filter(Task.group_id == group_id)
+        .filter(
+            (Task.assigned_users.any(User.id == user_id))
+            | (
+                Task.instances.any(
+                    (TaskInstance.status == INSTANCE_OPEN)
+                    & TaskInstance.assignees.any(User.id == user_id)
+                )
+            )
+        )
+        .all()
+    )
+    for task in tasks:
+        _remove_from_task(db, task, user_id)
+    db.flush()
+
+
+def _remove_from_task(db: Session, task: Task, user_id: int) -> None:
+    old_rotation = [user.id for user in task.assigned_users]
+    new_rotation = [uid for uid in old_rotation if uid != user_id]
+
+    if user_id in old_rotation:
+        removed_index = old_rotation.index(user_id)
+        db.execute(
+            delete(task_assignments).where(
+                task_assignments.c.task_id == task.id,
+                task_assignments.c.user_id == user_id,
+            )
+        )
+        # Close the gap one row at a time, lowest first: positions are unique
+        # per task and Postgres checks that row by row.
+        positions = db.execute(
+            select(task_assignments.c.user_id)
+            .where(task_assignments.c.task_id == task.id)
+            .where(task_assignments.c.position > removed_index)
+            .order_by(task_assignments.c.position)
+        ).scalars()
+        for position, uid in enumerate(list(positions), start=removed_index):
+            db.execute(
+                update(task_assignments)
+                .where(
+                    task_assignments.c.task_id == task.id,
+                    task_assignments.c.user_id == uid,
+                )
+                .values(position=position)
+            )
+    else:
+        removed_index = None
+
+    instance = (
+        db.query(TaskInstance)
+        .filter(TaskInstance.task_id == task.id, TaskInstance.status == INSTANCE_OPEN)
+        .first()
+    )
+    if instance is not None:
+        if removed_index is not None:
+            instance.rotation_start = start_after_removal(
+                instance.rotation_start, removed_index, len(new_rotation)
+            )
+        on_turn = [user.id for user in instance.assignees]
+        if user_id in on_turn:
+            replacement = replacement_for(old_rotation, user_id, on_turn)
+            instance.assignees = [
+                user for user in instance.assignees if user.id != user_id
+            ]
+            if replacement is not None:
+                instance.assignees.append(db.get(User, replacement))
+
+    db.query(OwedTurn).filter(
+        OwedTurn.task_id == task.id,
+        (OwedTurn.owed_by_id == user_id) | (OwedTurn.owed_to_id == user_id),
+    ).delete(synchronize_session="fetch")
+    db.expire(task)
 
 
 def open_turn(
