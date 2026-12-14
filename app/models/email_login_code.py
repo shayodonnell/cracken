@@ -1,7 +1,6 @@
-from datetime import datetime
-
 from sqlalchemy import Column, DateTime, Integer, String
 
+from app.core import clock
 from app.database import Base
 
 
@@ -21,4 +20,4 @@ class EmailLoginCode(Base):
     expires_at = Column(DateTime, nullable=False)
     # Wrong guesses so far; the code stops working after MAX_ATTEMPTS
     attempts = Column(Integer, default=0, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=clock.utcnow, nullable=False)
