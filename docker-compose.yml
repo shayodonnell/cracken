@@ -1,4 +1,8 @@
-version: '3.8'
+# Local development stack: PostgreSQL, a one-off migration job, and the API.
+#
+#   docker compose up --build      # start everything, API on localhost:8000
+#   docker compose up -d postgres  # only the database (for running the API
+#                                  # or the tests from your own venv)
 
 services:
   postgres:
@@ -13,6 +17,44 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     restart: unless-stopped
+    # Lets the other services wait until Postgres accepts connections
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cracken_user -d cracken_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Runs the migrations once, then exits. The API starts only if it succeeds.
+  migrate:
+    build: .
+    image: cracken-api
+    command: ["alembic", "upgrade", "head"]
+    environment: &api-env
+      # "postgres" is the database service's name on the compose network
+      DATABASE_URL: postgresql+psycopg://cracken_user:cracken_password@postgres:5432/cracken_db
+      # Local only. Set SECRET_KEY in your shell or a .env file to override.
+      SECRET_KEY: ${SECRET_KEY:-local-dev-only-not-a-secret}
+      DEBUG: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: .
+    image: cracken-api
+    environment: *api-env
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    # Healthy once the API answers HTTP (the image has Python but no curl)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres_data:
