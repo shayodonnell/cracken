@@ -1,8 +1,7 @@
-from datetime import datetime
-
 from sqlalchemy import Column, DateTime, Integer, String
 from sqlalchemy.orm import relationship
 
+from app.core import clock
 from app.database import Base
 
 
@@ -22,9 +21,9 @@ class User(Base):
     # set once the person has signed in with Apple
     apple_sub = Column(String(255), unique=True, nullable=True)
     name = Column(String(100), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=clock.utcnow, nullable=False)
     updated_at = Column(
-        DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+        DateTime, default=clock.utcnow, onupdate=clock.utcnow, nullable=False
     )
 
     # Relationships

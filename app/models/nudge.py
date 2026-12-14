@@ -1,8 +1,7 @@
-from datetime import datetime
-
 from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer
 from sqlalchemy.orm import relationship
 
+from app.core import clock
 from app.database import Base
 
 
@@ -21,7 +20,7 @@ class Nudge(Base):
     to_user_id = Column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=clock.utcnow, nullable=False)
     # When the person nudged marked it as read
     seen_at = Column(DateTime, nullable=True)
 
