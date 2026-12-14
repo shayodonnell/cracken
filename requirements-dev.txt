@@ -1,6 +1,6 @@
 # Development and test dependencies
 -r requirements.txt
 
-pytest==8.3.4
-httpx==0.27.2  # Used by FastAPI's TestClient (0.28+ is incompatible with this FastAPI version)
-ruff==0.16.9  # Linter and formatter (config in ruff.toml)
+pytest==9.2.0
+httpx2==2.18.1  # Used by FastAPI's TestClient (Starlette prefers httpx2 over httpx)
+ruff==0.17.7  # Linter and formatter (config in ruff.toml)
