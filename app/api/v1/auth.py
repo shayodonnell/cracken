@@ -25,6 +25,7 @@ from app.schemas.user import (
     EmailCodeVerify,
     Token,
     UserResponse,
+    UserUpdate,
 )
 from app.services import email as email_service
 
@@ -197,4 +198,21 @@ def sign_in_with_apple(
 )
 def get_current_user_info(current_user: User = Depends(get_current_user)):
     """Get the signed-in user's information."""
+    return current_user
+
+
+@router.patch(
+    "/me",
+    response_model=UserResponse,
+    responses={401: {"description": "Could not validate credentials"}},
+)
+def update_current_user(
+    data: UserUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Change the signed-in user's name."""
+    current_user.name = data.name
+    db.commit()
+    db.refresh(current_user)
     return current_user
