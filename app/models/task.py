@@ -1,5 +1,3 @@
-from datetime import datetime
-
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
@@ -14,6 +12,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import relationship
 
+from app.core import clock
 from app.database import Base
 
 # Association table for task-user assignments
@@ -26,7 +25,7 @@ task_assignments = Table(
     Column(
         "user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     ),
-    Column("assigned_at", DateTime, default=datetime.utcnow, nullable=False),
+    Column("assigned_at", DateTime, default=clock.utcnow, nullable=False),
     # The user's place in the task's rotation (0 = first)
     Column("position", Integer, nullable=False),
     UniqueConstraint("task_id", "position", name="uq_task_assignments_task_position"),
@@ -51,7 +50,7 @@ class Task(Base):
     emoji = Column(String(10), nullable=True)  # Unicode emoji representation
     category = Column(String(50), nullable=True)  # e.g., 'cleaning', 'cooking', 'pets'
     group_id = Column(Integer, ForeignKey("groups.id"), nullable=False, index=True)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=clock.utcnow, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)  # Soft delete capability
 
     # Scheduling

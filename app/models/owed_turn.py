@@ -1,8 +1,7 @@
-from datetime import datetime
-
 from sqlalchemy import CheckConstraint, Column, DateTime, ForeignKey, Index, Integer
 from sqlalchemy.orm import relationship
 
+from app.core import clock
 from app.database import Base
 
 
@@ -29,7 +28,7 @@ class OwedTurn(Base):
     owed_to_id = Column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=clock.utcnow, nullable=False)
 
     task = relationship("Task", back_populates="owed_turns")
 

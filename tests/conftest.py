@@ -19,7 +19,7 @@ TEST_DATABASE_URL = os.environ.get(
 # Must be set before the app is imported, as settings are read at import time.
 # Always overridden, so tests can never run against the dev database.
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
-os.environ.setdefault("SECRET_KEY", "test-secret-key")
+os.environ.setdefault("SECRET_KEY", "test-secret-key-at-least-32-bytes-long")
 
 from datetime import datetime  # noqa: E402
 from pathlib import Path  # noqa: E402

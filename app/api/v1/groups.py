@@ -1,13 +1,11 @@
 """Group management endpoints."""
 
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_group_member, get_current_user
-from app.core import rate_limit
+from app.core import clock, rate_limit
 from app.database import get_db
 from app.models.group import Group, group_members
 from app.models.user import User
@@ -131,7 +129,7 @@ def create_group(
     stmt = insert(group_members).values(
         user_id=current_user.id,
         group_id=new_group.id,
-        joined_at=datetime.utcnow(),
+        joined_at=clock.utcnow(),
         role="admin",
     )
     db.execute(stmt)
@@ -259,7 +257,7 @@ def join_group(
     stmt = insert(group_members).values(
         user_id=current_user.id,
         group_id=group.id,
-        joined_at=datetime.utcnow(),
+        joined_at=clock.utcnow(),
         role="member",
     )
     db.execute(stmt)
