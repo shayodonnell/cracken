@@ -11,6 +11,7 @@ from app.database import get_db
 from app.models.group import Group, group_members
 from app.models.user import User
 from app.schemas.group import GroupCreate, GroupJoin, GroupMemberResponse, GroupResponse
+from app.services.rotation import remove_from_rotations
 from app.utils.invite_code import generate_invite_code
 
 router = APIRouter()
@@ -369,7 +370,8 @@ def leave_group(
     if current_role == "admin":
         promote_oldest_member(group_id, current_user.id, db)
 
-    # Remove current user from group
+    # Take them out of the group's rotations, then out of the group
+    remove_from_rotations(db, group_id, current_user.id)
     db.execute(
         delete(group_members).where(
             group_members.c.group_id == group_id,
@@ -459,7 +461,8 @@ def remove_member(
         # Admin removing self - promote oldest member
         promote_oldest_member(group_id, current_user.id, db)
 
-    # Remove the target user from group
+    # Take them out of the group's rotations, then out of the group
+    remove_from_rotations(db, group_id, user_id)
     db.execute(
         delete(group_members).where(
             group_members.c.group_id == group_id, group_members.c.user_id == user_id
