@@ -60,5 +60,12 @@ jobs:
           alembic upgrade head
           alembic check
 
+      # Every migration must also undo cleanly: go all the way down to an
+      # empty database, then back up again (ends at head, as before).
+      - name: Check migrations downgrade and re-upgrade
+        run: |
+          alembic downgrade base
+          alembic upgrade head
+
       - name: Run tests
         run: pytest
