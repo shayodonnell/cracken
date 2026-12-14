@@ -24,6 +24,7 @@ os.environ.setdefault("SECRET_KEY", "test-secret-key")
 from datetime import datetime  # noqa: E402
 from pathlib import Path  # noqa: E402
 
+import bcrypt  # noqa: E402
 import pytest  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -46,6 +47,25 @@ def database_schema():
         connection.execute(text("CREATE SCHEMA public"))
     command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
     yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def fast_password_hashing():
+    """
+    Hash passwords with bcrypt's minimum cost (4) instead of the default (12).
+
+    Every test registers and logs in users, and a full-cost hash takes about
+    a quarter of a second, which made password hashing most of the test run.
+    Only the cost changes; hashes are still real bcrypt and checked as usual.
+    """
+    real_gensalt = bcrypt.gensalt
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(
+            bcrypt,
+            "gensalt",
+            lambda rounds=4, prefix=b"2b": real_gensalt(rounds, prefix),
+        )
+        yield
 
 
 @pytest.fixture
