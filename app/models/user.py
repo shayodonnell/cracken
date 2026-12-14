@@ -31,7 +31,10 @@ class User(Base):
     groups = relationship("Group", secondary="group_members", back_populates="members")
 
     # One-to-many with completions
-    logged_completions = relationship("Completion", back_populates="logged_by")
+    # The database empties logged_by_id when the user is deleted
+    logged_completions = relationship(
+        "Completion", back_populates="logged_by", passive_deletes=True
+    )
 
     # Many-to-many with tasks (assigned tasks)
     assigned_tasks = relationship(

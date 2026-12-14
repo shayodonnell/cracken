@@ -66,6 +66,15 @@ class AppleSignIn(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
 
 
+class AccountDelete(BaseModel):
+    """Optional details when deleting the signed-in account."""
+
+    # For accounts that use Sign in with Apple: a fresh authorization code
+    # from ASAuthorizationAppleIDCredential, so the server can revoke the
+    # app's access to the person's Apple ID (Apple requires this).
+    apple_authorization_code: str | None = Field(default=None, min_length=1)
+
+
 class Token(BaseModel):
     """Tokens from signing in or refreshing.
 
