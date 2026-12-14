@@ -6,10 +6,11 @@ Signing in returns a short-lived access token and a long-lived refresh token.
 /refresh swaps the refresh token for new ones (the old one stops working),
 and /logout revokes it."""
 
+import logging
 import secrets
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,7 @@ from app.models.email_login_code import EmailLoginCode
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.schemas.user import (
+    AccountDelete,
     AppleSignIn,
     EmailCodeRequest,
     EmailCodeVerify,
@@ -38,6 +40,9 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services import email as email_service
+from app.services.membership import take_out_of_group
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -323,3 +328,49 @@ def update_current_user(
     db.commit()
     db.refresh(current_user)
     return current_user
+
+
+@router.delete(
+    "/me",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={401: {"description": "Could not validate credentials"}},
+)
+def delete_current_user(
+    data: AccountDelete | None = Body(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Delete the signed-in account and the personal data that goes with it.
+
+    The person leaves each of their groups as if they had left it themselves:
+    their rotation places and open turns pass to the next person, admin
+    passes to the oldest remaining member, and a group they were the last
+    member of is deleted. Their nudges, owed turns and any pending sign-in
+    code are deleted. Shared history stays in the groups' logbooks without
+    them: completions they logged show no logger, and they drop out of who
+    did or was responsible for each turn.
+
+    For Sign in with Apple accounts, send apple_authorization_code (a fresh
+    code from the app) so Apple's sign-in can be revoked too. The account is
+    deleted even if that fails.
+    """
+    apple_code = data.apple_authorization_code if data else None
+    has_apple = current_user.apple_sub is not None
+
+    for group in list(current_user.groups):
+        take_out_of_group(db, group, current_user.id)
+    # Their memberships are gone already; don't let the delete look for them
+    db.expire(current_user, ["groups"])
+    db.query(EmailLoginCode).filter(EmailLoginCode.email == current_user.email).delete()
+    db.delete(current_user)
+    db.commit()
+
+    if has_apple and apple_code:
+        try:
+            apple.revoke_sign_in(apple_code)
+        except apple.AppleRevokeError as e:
+            logger.error("Could not revoke Sign in with Apple: %s", e)
+    elif has_apple:
+        logger.warning("Deleted an Apple account without revoking Apple sign-in")
+    return None
