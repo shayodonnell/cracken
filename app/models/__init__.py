@@ -1,6 +1,7 @@
 """SQLAlchemy models for Cracken."""
 
 from app.models.completion import Completion
+from app.models.email_login_code import EmailLoginCode
 from app.models.group import Group, group_members
 from app.models.nudge import Nudge
 from app.models.owed_turn import OwedTurn
@@ -17,4 +18,5 @@ __all__ = [
     "Completion",
     "OwedTurn",
     "Nudge",
+    "EmailLoginCode",
 ]

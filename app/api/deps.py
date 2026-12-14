@@ -2,7 +2,7 @@
 
 import jwt
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.security import decode_token
@@ -10,19 +10,19 @@ from app.database import get_db
 from app.models.group import Group
 from app.models.user import User
 
-# OAuth2 scheme for token authentication
-# tokenUrl points to the login endpoint
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/v1/auth/login")
+# Bearer token in the Authorization header, from one of the sign-in endpoints
+bearer_scheme = HTTPBearer(auto_error=False)
 
 
 def get_current_user(
-    token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
 ) -> User:
     """
     Dependency that decodes JWT token and returns the current user.
 
     Args:
-        token: JWT token from Authorization header
+        credentials: Bearer token from the Authorization header
         db: Database session
 
     Returns:
@@ -37,9 +37,12 @@ def get_current_user(
         headers={"WWW-Authenticate": "Bearer"},
     )
 
+    if credentials is None:
+        raise credentials_exception
+
     try:
         # Decode the JWT token
-        payload = decode_token(token)
+        payload = decode_token(credentials.credentials)
         user_id_str: str = payload.get("sub")
 
         if user_id_str is None:

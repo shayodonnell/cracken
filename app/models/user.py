@@ -7,13 +7,20 @@ from app.database import Base
 
 
 class User(Base):
-    """User model representing app users."""
+    """User model representing app users.
+
+    There are no passwords: people sign in with Apple or with a one-time
+    code sent to their email (see app/api/v1/auth.py).
+    """
 
     __tablename__ = "users"
 
     id = Column(Integer, primary_key=True, index=True)
+    # Stored lowercase
     email = Column(String(255), unique=True, index=True, nullable=False)
-    hashed_password = Column(String(255), nullable=False)
+    # Apple's stable user identifier (the "sub" of their identity token),
+    # set once the person has signed in with Apple
+    apple_sub = Column(String(255), unique=True, nullable=True)
     name = Column(String(100), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(

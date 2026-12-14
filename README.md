@@ -6,7 +6,7 @@ A FastAPI-based backend for managing household chores and task rotation among ho
 
 ## Features
 
-- User authentication with JWT tokens
+- Passwordless sign-in: Sign in with Apple, or a 6-digit code sent by email (JWT tokens)
 - Group management with invite codes
 - Task tracking with rotation logic (whose turn is it?)
 - Completion history to see who's pulling their weight
@@ -19,7 +19,6 @@ A FastAPI-based backend for managing household chores and task rotation among ho
 - **PostgreSQL** - Database (running in Docker)
 - **Alembic** - Database migrations
 - **JWT** - Token-based authentication
-- **Bcrypt** - Password hashing
 
 ## Setup
 
@@ -87,25 +86,27 @@ Once the server is running, visit:
 
 ## Quick Start
 
-### 1. Register a new user
+There are no passwords. Sign in with Apple (`POST /api/v1/auth/apple`, from the iOS app) or with an email code. Either way, the first sign-in creates the account.
+
+### 1. Ask for a sign-in code
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/register \
+curl -X POST http://localhost:8000/api/v1/auth/email/start \
   -H "Content-Type: application/json" \
-  -d '{
-    "email": "user@example.com",
-    "name": "Your Name",
-    "password": "yourpassword"
-  }'
+  -d '{"email": "user@example.com"}'
 ```
 
-### 2. Login to get access token
+In development the code isn't emailed: it's printed in the API's log.
+
+### 2. Exchange the code for an access token
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/auth/login \
-  -H "Content-Type: application/x-www-form-urlencoded" \
-  -d "username=user@example.com&password=yourpassword"
+curl -X POST http://localhost:8000/api/v1/auth/email/verify \
+  -H "Content-Type: application/json" \
+  -d '{"email": "user@example.com", "code": "123456", "name": "Your Name"}'
 ```
+
+`name` is only used when this creates the account.
 
 ### 3. Use the token to access protected endpoints
 
@@ -144,9 +145,10 @@ cracken/
 │   ├── api/
 │   │   ├── deps.py          # FastAPI dependencies (auth, db)
 │   │   └── v1/
-│   │       └── auth.py      # Authentication endpoints
+│   │       └── auth.py      # Sign-in endpoints (Apple, email code)
 │   ├── core/
-│   │   └── security.py      # Password hashing, JWT tokens
+│   │   ├── apple.py         # Sign in with Apple token checks
+│   │   └── security.py      # JWT tokens, email code hashing
 │   ├── models/              # SQLAlchemy models
 │   │   ├── user.py
 │   │   ├── group.py
