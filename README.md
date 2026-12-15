@@ -261,6 +261,25 @@ and local variables are never sent, so sign-in codes and tokens stay out of it.
 `SENTRY_RELEASE` tags errors with a version; `SENTRY_TRACES_SAMPLE_RATE` (default 0)
 turns on performance tracing.
 
+## Hosting
+
+Decided December 2026 ([#38](https://github.com/shayodonnell/cracken/issues/38)): the API and
+Postgres run on **[Fly.io](https://fly.io)**, with separate `staging` and `production` apps.
+
+| Per environment | Plan | Monthly cost |
+| --- | --- | --- |
+| API | `shared-cpu-1x`, 512 MB machine (built from `Dockerfile`) | ~$3 |
+| Database | Managed Postgres, Developer plan (256 MB, HA, daily full backup, 5 GB included) | $4 |
+
+Expected total: **about $12/month** for production plus staging (staging machines auto-stop when
+idle), less Fly's $5/month included usage, so roughly **$7-12/month** at launch. Migrations
+run as the `release_command` (`alembic upgrade head`) before each deploy. Move the production
+database to the Basic plan ($38/month, point-in-time restore) once there is real traffic.
+
+Alternatives considered: Render (~$13/month per environment, simplest setup) and Railway
+(usage-billed ~$10-15/month, backups not on by default on Hobby).
+Prices from [fly.io/pricing](https://fly.io/pricing), checked 15 December 2026.
+
 ## Running Tests
 
 Tests run against a separate `cracken_test` database on the same PostgreSQL server,
