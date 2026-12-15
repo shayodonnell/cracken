@@ -1,0 +1,62 @@
+name: Deploy
+
+# After CI passes on main: deploy to staging, then wait for approval in
+# GitHub before deploying the same commit to production.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  # Redeploy by hand (e.g. after changing secrets): Actions > Deploy > Run workflow
+  workflow_dispatch:
+
+# One deploy at a time; a newer one waits rather than cancelling a deploy mid-way
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  staging:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://cracken-staging.fly.dev/health
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The commit CI tested, not whatever main is now
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Deploy to staging (runs migrations first)
+        run: >-
+          flyctl deploy --config fly.staging.toml --remote-only
+          --env SENTRY_RELEASE=${{ github.event.workflow_run.head_sha || github.sha }}
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+  production:
+    needs: staging
+    runs-on: ubuntu-latest
+    # The "production" environment has Shay as a required reviewer, so this
+    # job waits for approval in the Actions tab.
+    environment:
+      name: production
+      url: https://cracken-production.fly.dev/health
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Deploy to production (runs migrations first)
+        run: >-
+          flyctl deploy --config fly.production.toml --remote-only
+          --env SENTRY_RELEASE=${{ github.event.workflow_run.head_sha || github.sha }}
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}

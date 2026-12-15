@@ -17,8 +17,13 @@ class Settings(BaseSettings):
     # safety checks below and hides the API docs unless asked for.
     ENVIRONMENT: Literal["development", "production"] = "development"
 
-    # Database
+    # Database. Hosts such as Fly.io hand out "postgres://..." URLs; those
+    # are rewritten to use the psycopg (v3) driver we install.
     DATABASE_URL: str
+    # Optional direct (unpooled) URL for migrations. Fly's DATABASE_URL goes
+    # through PgBouncer, which can't hold the session-level locks Alembic
+    # takes, so migrations use this one when it is set.
+    DIRECT_DATABASE_URL: str | None = None
 
     # JWT Security
     SECRET_KEY: str
@@ -51,6 +56,10 @@ class Settings(BaseSettings):
 
     # Limits on sign-in, join-group and nudge requests (app/core/rate_limit.py)
     RATE_LIMIT_ENABLED: bool = True
+    # Header the hosting proxy puts the real client IP in, e.g. Fly-Client-IP.
+    # Only set this when every request comes through that proxy, since
+    # clients could otherwise send the header themselves.
+    CLIENT_IP_HEADER: str | None = None
 
     # Application
     PROJECT_NAME: str = "Cracken API"
@@ -77,6 +86,21 @@ class Settings(BaseSettings):
     SENTRY_RELEASE: str | None = None
     # Share of requests traced for performance (0 = errors only)
     SENTRY_TRACES_SAMPLE_RATE: float = 0.0
+
+    @field_validator("DATABASE_URL", "DIRECT_DATABASE_URL")
+    @classmethod
+    def use_psycopg_driver(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        for scheme in ("postgres://", "postgresql://"):
+            if value.startswith(scheme):
+                return "postgresql+psycopg://" + value[len(scheme) :]
+        return value
+
+    @property
+    def migration_database_url(self) -> str:
+        """URL for Alembic: the direct one if given, else DATABASE_URL."""
+        return self.DIRECT_DATABASE_URL or self.DATABASE_URL
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

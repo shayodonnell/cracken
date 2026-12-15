@@ -47,8 +47,17 @@ PRUNE_CHANCE = 0.01
 
 
 def client_ip(request: Request) -> str:
-    """The caller's IP. Behind a reverse proxy, run uvicorn with
-    FORWARDED_ALLOW_IPS set to the proxy's address so this is the real client."""
+    """The caller's IP.
+
+    With CLIENT_IP_HEADER set (Fly-Client-IP on Fly.io), it is read from that
+    header, which the host's proxy sets. Otherwise it is the connection's
+    address: behind another reverse proxy, run uvicorn with
+    FORWARDED_ALLOW_IPS set to the proxy's address so this is the real client.
+    """
+    if settings.CLIENT_IP_HEADER:
+        header = request.headers.get(settings.CLIENT_IP_HEADER, "").strip()
+        if header:
+            return header
     return request.client.host if request.client else "unknown"
 
 
