@@ -84,6 +84,15 @@ Once the server is running, visit:
 - **Interactive API docs (Swagger UI)**: http://localhost:8000/docs
 - **Alternative docs (ReDoc)**: http://localhost:8000/redoc
 
+The schema is also committed as `openapi.json`, which the
+[iOS app](https://github.com/shayodonnell/cracken-ios) generates its API
+client from. Regenerate it after changing endpoints or schemas (a test fails
+until you do):
+
+```bash
+python -m app.openapi_schema
+```
+
 ## Quick Start
 
 There are no passwords. Sign in with Apple (`POST /api/v1/auth/apple`, from the iOS app) or with an email code. Either way, the first sign-in creates the account.
