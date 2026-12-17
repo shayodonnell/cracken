@@ -107,3 +107,19 @@ def test_resend_needs_key_and_from_address(missing):
     values = {**PRODUCTION, missing: None}
     with pytest.raises(ValidationError, match=missing):
         make_settings(**values)
+
+
+def test_fly_postgres_urls_use_psycopg_driver():
+    settings = make_settings(
+        DATABASE_URL="postgres://u:p@pooler.example:5432/db",
+        DIRECT_DATABASE_URL="postgresql://u:p@direct.example:5432/db",
+    )
+    assert settings.DATABASE_URL == "postgresql+psycopg://u:p@pooler.example:5432/db"
+    assert settings.migration_database_url == (
+        "postgresql+psycopg://u:p@direct.example:5432/db"
+    )
+
+
+def test_migrations_fall_back_to_database_url():
+    settings = make_settings(DATABASE_URL="postgresql+psycopg://u:p@db.example/db")
+    assert settings.migration_database_url == "postgresql+psycopg://u:p@db.example/db"

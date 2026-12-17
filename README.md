@@ -249,9 +249,14 @@ Sign-in codes are emailed through [Resend](https://resend.com): set `EMAIL_BACKE
 `Cracken <signin@yourdomain.com>`). If Resend refuses or can't be reached,
 `POST /auth/email/start` answers 503 and the reason is logged.
 
-Rate limits (sign-in, joining groups, nudges) count requests per client IP. Behind a
-reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's address so uvicorn sees the real
-client IP; otherwise every request looks like it comes from the proxy.
+Rate limits (sign-in, joining groups, nudges) count requests per client IP. On Fly.io,
+`CLIENT_IP_HEADER=Fly-Client-IP` (set in `fly.*.toml`) reads it from Fly's proxy. Behind
+another reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's address so uvicorn sees the
+real client IP; otherwise every request looks like it comes from the proxy.
+
+`DATABASE_URL` may use a `postgres://` or `postgresql://` scheme (as Fly hands out); it is
+switched to the psycopg driver. Set `DIRECT_DATABASE_URL` to an unpooled URL and migrations
+use it instead (needed with Fly's PgBouncer-pooled `DATABASE_URL`).
 `RATE_LIMIT_ENABLED=False` turns the limits off.
 
 `CORS_ORIGINS` is a comma-separated list of the browser origins allowed to call the API,
@@ -284,6 +289,11 @@ Expected total: **about $12/month** for production plus staging (staging machine
 idle), less Fly's $5/month included usage, so roughly **$7-12/month** at launch. Migrations
 run as the `release_command` (`alembic upgrade head`) before each deploy. Move the production
 database to the Basic plan ($38/month, point-in-time restore) once there is real traffic.
+
+Setup, deploys, rollbacks, backup restores, the domain and uptime alerts are in
+**[docs/runbook.md](docs/runbook.md)**. Config lives in `fly.staging.toml` and
+`fly.production.toml`; `.github/workflows/deploy.yml` deploys each merge to `main` to staging
+once CI passes, then to production after approval in GitHub.
 
 Alternatives considered: Render (~$13/month per environment, simplest setup) and Railway
 (usage-billed ~$10-15/month, backups not on by default on Hobby).

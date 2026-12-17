@@ -114,3 +114,17 @@ def test_expired_buckets_are_pruned(client, db, set_now, monkeypatch):
     keys = {b.key for b in db.query(RateLimitBucket)}
     assert not any("old@example.com" in k for k in keys)
     assert any("new@example.com" in k for k in keys)
+
+
+def test_client_ip_read_from_proxy_header(client, monkeypatch):
+    monkeypatch.setattr(settings, "CLIENT_IP_HEADER", "Fly-Client-IP")
+    limit = rate_limit.EMAIL_START_PER_IP.limit
+
+    def start_from(ip, email):
+        return client.post(START, json={"email": email}, headers={"Fly-Client-IP": ip})
+
+    for i in range(limit):
+        assert start_from("203.0.113.1", f"user{i}@example.com").status_code == 202
+    assert_limited(start_from("203.0.113.1", "fresh@example.com"))
+    # Another client behind the same proxy has its own count
+    assert start_from("203.0.113.2", "other@example.com").status_code == 202
