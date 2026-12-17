@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: staging
-      url: https://cracken-staging.fly.dev/health
+      url: https://staging-api.shayodonnell.com/health
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,7 +48,7 @@ jobs:
     # job waits for approval in the Actions tab.
     environment:
       name: production
-      url: https://cracken-production.fly.dev/health
+      url: https://api.shayodonnell.com/health
     steps:
       - uses: actions/checkout@v4
         with:

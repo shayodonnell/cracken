@@ -6,9 +6,9 @@ Two Fly.io apps in London (`lhr`), each with its own Managed Postgres cluster an
 | --- | --- | --- |
 | Fly app | `cracken-staging` | `cracken-production` |
 | Config | `fly.staging.toml` | `fly.production.toml` |
-| URL | https://cracken-staging.fly.dev | `https://api.<your-domain>` (and https://cracken-production.fly.dev) |
+| URL | https://staging-api.shayodonnell.com | https://api.shayodonnell.com |
 | Database | `cracken-staging-db` | `cracken-production-db` |
-| Machines | 1, stops when idle | 1, always on |
+| Machines | 2, stop when idle | 2, always on |
 
 ## One-time setup
 
@@ -33,7 +33,7 @@ fly secrets set -a cracken-staging --stage \
   SECRET_KEY="$(openssl rand -hex 32)" \
   APPLE_CLIENT_IDS=com.shayodonnell.Cracken \
   RESEND_API_KEY=re_... \
-  EMAIL_FROM='Cracken <signin@<your-domain>>'
+  EMAIL_FROM='Cracken <signin@mail.shayodonnell.com>'
 # Optional: SENTRY_DSN, APPLE_TEAM_ID, APPLE_KEY_ID, APPLE_PRIVATE_KEY
 
 # 4. Deploy token for GitHub Actions (scoped to this one app)
@@ -71,40 +71,54 @@ bad release changed the schema, write a forward migration rather than downgradin
 
 ## Restoring a backup
 
-Managed Postgres takes a daily full backup. A restore goes into a **new** cluster; the old one is
-left as it was.
+Managed Postgres backs up at least daily (also after some events, such as the first deploy). A
+restore goes into a **new** cluster; the old one is left as it was. Tested 17 December 2026: an
+empty database took about 75 seconds.
 
 ```bash
 fly mpg list                                   # cluster ids
 fly mpg backup list <cluster-id> --all         # backup ids
 fly mpg restore <cluster-id> --backup-id <id> -n cracken-production-restore
 fly mpg status <new-cluster-id>                # wait until ready
+
+# Check it without installing psql
+fly mpg connect <new-cluster-id> -d fly-db -c "select version_num from alembic_version;"
 ```
 
-Then point the app at it: `fly mpg attach <new-cluster-id> -a cracken-production` (rename or unset
-the old `DATABASE_URL` first if asked), update `DIRECT_DATABASE_URL`, and check `/health`. Delete
-the old cluster only once you're sure.
+To point the app at it (`fly mpg attach` refuses while the app already has `DATABASE_URL`):
+
+```bash
+fly secrets unset DATABASE_URL --stage -a cracken-production
+fly mpg attach <new-cluster-id> -a cracken-production
+# Direct URL: credentials.database_url (the "direct." host) in
+#   fly mpg status <new-cluster-id> --json
+fly secrets set -a cracken-production DIRECT_DATABASE_URL='postgres://...'
+```
+
+Then check `/health`. Delete the old cluster only once you're sure.
 
 Point-in-time restore (`--pitr-time`) needs a paid plan above Developer.
 
 ## Custom domain and HTTPS
 
 ```bash
-fly certs add api.<your-domain> -a cracken-production
+fly certs add api.shayodonnell.com -a cracken-production
 ```
 
-It prints the DNS records to add at your registrar (a CNAME to `cracken-production.fly.dev`, or
-A/AAAA records, plus an `_acme-challenge` CNAME). Fly issues and renews the Let's Encrypt
-certificate itself; `fly certs check api.<your-domain> -a cracken-production` shows when it's
-ready. Then set the iOS app's Release `CRACKEN_API_BASE_URL` to `https://api.<your-domain>`.
+It prints the DNS records to add. shayodonnell.com's DNS is in Cloudflare: `api` and
+`staging-api` have A/AAAA records to each app's Fly IPs plus an `_acme-challenge` CNAME, all
+**DNS only** (grey cloud; Cloudflare's proxy stops Fly's certificate validating). Sign-in email
+goes from `mail.shayodonnell.com`, verified in Resend with its own records there. Fly issues and renews the Let's Encrypt
+certificate itself; `fly certs check api.shayodonnell.com -a cracken-production` shows when it's
+ready. Then set the iOS app's Release `CRACKEN_API_BASE_URL` to `https://api.shayodonnell.com`.
 
 ## Uptime alerts
 
 Fly's own `/health` check (in `fly.*.toml`) stops traffic to a broken machine but doesn't alert
-anyone. For alerts, add a monitor in [Better Stack Uptime](https://betterstack.com/uptime) (free
-plan checks every 3 minutes):
+anyone. Alerts come from a [Better Stack Uptime](https://betterstack.com/uptime) monitor (free
+plan, checks every 3 minutes), set up 17 December 2026:
 
-- URL `https://api.<your-domain>/health`, alert when it doesn't return 2xx (it returns 503 when
+- URL `https://api.shayodonnell.com/health`, alert when it doesn't return 2xx (it returns 503 when
   the database is unreachable).
 - Alert by email and the Better Stack phone app.
 
@@ -112,12 +126,12 @@ Don't monitor staging: it sleeps when idle, by design.
 
 ## Launch checklist
 
-- [ ] Both apps, databases and secrets set up (above); `/health` healthy on both
-- [ ] GitHub environments, deploy tokens and production reviewer set
-- [ ] A merge to `main` deployed to staging and, after approval, production
+- [x] Both apps, databases and secrets set up (above); `/health` healthy on both
+- [x] GitHub environments, deploy tokens and production reviewer set
+- [x] A merge to `main` deployed to staging and, after approval, production
 - [ ] Domain verified in Resend; a sign-in code email arrives from production
-- [ ] `api.<your-domain>` serves the API with a valid certificate
-- [ ] Uptime monitor alerting on production `/health`
-- [ ] Backup restore tested once into a scratch cluster (then delete it)
+- [x] `api.shayodonnell.com` serves the API with a valid certificate
+- [x] Uptime monitor alerting on production `/health`
+- [x] Backup restore tested once into a scratch cluster (then deleted)
 - [ ] Rollback tried once on staging
 - [ ] Sentry DSN set on production (optional)
