@@ -1,8 +1,7 @@
-from datetime import datetime
-
 from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, Table
 from sqlalchemy.orm import relationship
 
+from app.core import clock
 from app.database import Base
 
 # Who actually did the work for a completion (can be several people,
@@ -33,11 +32,14 @@ class Completion(Base):
     instance_id = Column(
         Integer, ForeignKey("task_instances.id"), nullable=True, unique=True
     )
-    # Who pressed the button (may differ from who did the work)
-    logged_by_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    # Who pressed the button (may differ from who did the work).
+    # Empty once that person has deleted their account.
+    logged_by_id = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     # Denormalized for query performance
     group_id = Column(Integer, ForeignKey("groups.id"), nullable=False)
-    completed_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    completed_at = Column(DateTime, default=clock.utcnow, nullable=False)
 
     # Relationships
     task = relationship("Task", back_populates="completions")

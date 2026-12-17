@@ -1,11 +1,12 @@
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.config import settings
 
-# Create database engine
-engine = create_engine(settings.DATABASE_URL)
+# Create database engine. pre_ping replaces connections the database or
+# its pooler closed while idle, so a request never gets a dead one; recycle
+# retires connections after 10 minutes for the same reason.
+engine = create_engine(settings.DATABASE_URL, pool_pre_ping=True, pool_recycle=600)
 
 # Create SessionLocal class for database sessions
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

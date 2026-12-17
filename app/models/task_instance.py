@@ -1,5 +1,3 @@
-from datetime import datetime
-
 from sqlalchemy import (
     CheckConstraint,
     Column,
@@ -13,6 +11,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import relationship
 
+from app.core import clock
 from app.database import Base
 
 # Who is responsible for a particular turn
@@ -48,7 +47,7 @@ class TaskInstance(Base):
     status = Column(String(10), nullable=False, default=INSTANCE_OPEN)
     # Rotation position this turn started at; the next turn continues from here
     rotation_start = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=clock.utcnow, nullable=False)
     completed_at = Column(DateTime, nullable=True)
 
     task = relationship("Task", back_populates="instances")

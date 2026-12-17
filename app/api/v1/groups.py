@@ -1,71 +1,19 @@
 """Group management endpoints."""
 
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_group_member, get_current_user
+from app.core import clock, rate_limit
 from app.database import get_db
 from app.models.group import Group, group_members
 from app.models.user import User
 from app.schemas.group import GroupCreate, GroupJoin, GroupMemberResponse, GroupResponse
-from app.services.rotation import remove_from_rotations
+from app.services.membership import take_out_of_group
 from app.utils.invite_code import generate_invite_code
 
 router = APIRouter()
-
-
-def get_member_count(group_id: int, db: Session) -> int:
-    """Get the number of members in a group."""
-    count = db.execute(
-        select(func.count())
-        .select_from(group_members)
-        .where(group_members.c.group_id == group_id)
-    ).scalar()
-    return count or 0
-
-
-def promote_oldest_member(group_id: int, exclude_user_id: int, db: Session) -> int:
-    """
-    Promote the oldest member to admin.
-
-    Args:
-        group_id: ID of the group
-        exclude_user_id: User ID to exclude from promotion (the leaving admin)
-        db: Database session
-
-    Returns:
-        User ID of the new admin, or None if no other members exist
-    """
-    # Find oldest member (excluding current admin)
-    oldest = db.execute(
-        select(group_members.c.user_id)
-        .where(
-            group_members.c.group_id == group_id,
-            group_members.c.user_id != exclude_user_id,
-        )
-        .order_by(group_members.c.joined_at.asc())
-        .limit(1)
-    ).scalar()
-
-    if not oldest:
-        return None
-
-    # Update role to admin
-    db.execute(
-        update(group_members)
-        .where(group_members.c.group_id == group_id, group_members.c.user_id == oldest)
-        .values(role="admin")
-    )
-
-    # Update group creator
-    group = db.query(Group).filter(Group.id == group_id).first()
-    if group:
-        group.created_by = oldest
-
-    return oldest
 
 
 @router.post(
@@ -130,7 +78,7 @@ def create_group(
     stmt = insert(group_members).values(
         user_id=current_user.id,
         group_id=new_group.id,
-        joined_at=datetime.utcnow(),
+        joined_at=clock.utcnow(),
         role="admin",
     )
     db.execute(stmt)
@@ -207,6 +155,7 @@ def get_group(
         401: {"description": "Could not validate credentials"},
         404: {"description": "Invalid invite code"},
         400: {"description": "You are already a member of this group"},
+        429: {"description": "Too many join attempts, try again later"},
     },
 )
 def join_group(
@@ -228,6 +177,9 @@ def join_group(
     Raises:
         HTTPException: 404 if invite code invalid, 400 if already a member
     """
+    # Limits invite code guessing
+    rate_limit.hit(db, rate_limit.JOIN_GROUP_PER_USER, current_user.id)
+
     # Find group by invite code
     group = db.query(Group).filter(Group.invite_code == join_data.invite_code).first()
 
@@ -254,7 +206,7 @@ def join_group(
     stmt = insert(group_members).values(
         user_id=current_user.id,
         group_id=group.id,
-        joined_at=datetime.utcnow(),
+        joined_at=clock.utcnow(),
         role="member",
     )
     db.execute(stmt)
@@ -349,35 +301,7 @@ def leave_group(
     Raises:
         HTTPException: 404 if group not found, 403 if not a member
     """
-    # Check member count
-    member_count = get_member_count(group_id, db)
-
-    if member_count == 1:
-        # Last member leaving - delete the group
-        db.delete(group)
-        db.commit()
-        return None
-
-    # Check if current user is admin
-    current_role = db.execute(
-        select(group_members.c.role).where(
-            group_members.c.group_id == group_id,
-            group_members.c.user_id == current_user.id,
-        )
-    ).scalar()
-
-    # If admin is leaving, promote oldest member
-    if current_role == "admin":
-        promote_oldest_member(group_id, current_user.id, db)
-
-    # Take them out of the group's rotations, then out of the group
-    remove_from_rotations(db, group_id, current_user.id)
-    db.execute(
-        delete(group_members).where(
-            group_members.c.group_id == group_id,
-            group_members.c.user_id == current_user.id,
-        )
-    )
+    take_out_of_group(db, group, current_user.id)
     db.commit()
 
     return None
@@ -447,27 +371,7 @@ def remove_member(
             detail="User is not a member of this group",
         )
 
-    # If admin is removing themselves, use leave logic
-    if user_id == current_user.id:
-        # Check member count
-        member_count = get_member_count(group_id, db)
-
-        if member_count == 1:
-            # Last member leaving - delete the group
-            db.delete(group)
-            db.commit()
-            return None
-
-        # Admin removing self - promote oldest member
-        promote_oldest_member(group_id, current_user.id, db)
-
-    # Take them out of the group's rotations, then out of the group
-    remove_from_rotations(db, group_id, user_id)
-    db.execute(
-        delete(group_members).where(
-            group_members.c.group_id == group_id, group_members.c.user_id == user_id
-        )
-    )
+    take_out_of_group(db, group, user_id)
     db.commit()
 
     return None

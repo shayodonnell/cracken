@@ -11,7 +11,9 @@ config = context.config
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep loggers that already exist working: when the tests run the
+    # migrations in-process, the app's loggers are already set up
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Import our database configuration and models.
 # `import app.models` registers every model on Base.metadata so Alembic can
@@ -42,7 +44,7 @@ def run_migrations_offline() -> None:
 
     """
     # Use database URL from settings instead of alembic.ini
-    url = settings.DATABASE_URL
+    url = settings.migration_database_url
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -63,7 +65,7 @@ def run_migrations_online() -> None:
     """
     # Override sqlalchemy.url with our settings
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = settings.DATABASE_URL
+    configuration["sqlalchemy.url"] = settings.migration_database_url
 
     connectable = engine_from_config(
         configuration,

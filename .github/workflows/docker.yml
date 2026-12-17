@@ -33,9 +33,9 @@ jobs:
       - name: Call the API
         run: |
           curl --fail --silent --show-error http://localhost:8000/
-          curl --fail --silent --show-error -X POST http://localhost:8000/api/v1/auth/register \
+          curl --fail --silent --show-error -X POST http://localhost:8000/api/v1/auth/email/start \
             -H "Content-Type: application/json" \
-            -d '{"email": "ci@example.com", "name": "CI", "password": "password123"}'
+            -d '{"email": "ci@example.com"}'
 
       - name: Check the API runs as a non-root user
         run: test "$(docker compose exec -T api id -u)" != "0"
