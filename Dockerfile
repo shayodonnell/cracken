@@ -5,7 +5,7 @@
 # that environment and the app code, so no build tools or pip caches ship.
 
 # ---- Stage 1: install dependencies ----
-FROM python:3.13-slim AS builder
+FROM python:3.15-slim AS builder
 
 # Install packages into a self-contained venv we can copy to the next stage
 RUN python -m venv /opt/venv
@@ -17,7 +17,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # ---- Stage 2: the image that runs ----
-FROM python:3.13-slim
+FROM python:3.15-slim
 
 # Don't write .pyc files, and send logs straight to the console unbuffered
 ENV PYTHONDONTWRITEBYTECODE=1 \
