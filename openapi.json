@@ -1,0 +1,2708 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Cracken API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/auth/email/start": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Start Email Sign In",
+        "description": "Email a 6-digit sign-in code. Works for new and existing accounts alike,\nso the response never reveals whether the email has an account.\n\nAsking again replaces the previous code. Limited per email address and\nper client IP.",
+        "operationId": "start_email_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "503": {
+            "description": "The email couldn't be sent"
+          },
+          "429": {
+            "description": "Too many requests, try again later"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/email/verify": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Verify Email Sign In",
+        "description": "Sign in with the emailed code. Creates the account if the email is new\n(using `name`, or the part of the email before the @).\n\nA code works once, for EMAIL_CODE_EXPIRE_MINUTES, and stops working after\nEMAIL_CODE_MAX_ATTEMPTS wrong guesses. Limited per client IP.",
+        "operationId": "verify_email_sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCodeVerify"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or expired code"
+          },
+          "429": {
+            "description": "Too many requests, try again later"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/apple": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Sign In With Apple",
+        "description": "Sign in with Apple. Finds the account by Apple ID, or else by the\n(verified) email Apple shares, linking the two; otherwise creates one.\n\nApple only shares the person's name with the app on their first sign-in,\nso the app should pass it on then. Limited per client IP.",
+        "operationId": "sign_in_with_apple",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleSignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid Apple identity token"
+          },
+          "400": {
+            "description": "Apple did not share an email for a new account"
+          },
+          "409": {
+            "description": "Email belongs to an account linked to another Apple ID"
+          },
+          "429": {
+            "description": "Too many requests, try again later"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Refresh Tokens",
+        "description": "Swap a refresh token for a new access token and a new refresh token.\nThe old refresh token stops working, so the app must keep the new one.\n\nReusing an old refresh token means a copy has leaked: that sign-in's\ntokens are all revoked and the person has to sign in again. So the app\nshould never send two refreshes at once. Limited per client IP.",
+        "operationId": "refresh_tokens",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Token"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid refresh token"
+          },
+          "429": {
+            "description": "Too many requests, try again later"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Logout",
+        "description": "Sign out on this device: revoke the refresh token (and any it was\nrotated from). Needs no access token, so it works after that has run\nout. Unknown or already-revoked tokens are fine too.\n\nAccess tokens already issued keep working until they run out, so the\napp should throw its copy away.",
+        "operationId": "logout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Get Current User Info",
+        "description": "Get the signed-in user's information.",
+        "operationId": "get_current_user_info",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Delete Current User",
+        "description": "Delete the signed-in account and the personal data that goes with it.\n\nThe person leaves each of their groups as if they had left it themselves:\ntheir rotation places and open turns pass to the next person, admin\npasses to the oldest remaining member, and a group they were the last\nmember of is deleted. Their nudges, owed turns and any pending sign-in\ncode are deleted. Shared history stays in the groups' logbooks without\nthem: completions they logged show no logger, and they drop out of who\ndid or was responsible for each turn.\n\nFor Sign in with Apple accounts, send apple_authorization_code (a fresh\ncode from the app) so Apple's sign-in can be revoked too. The account is\ndeleted even if that fails.",
+        "operationId": "delete_current_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AccountDelete"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Update Current User",
+        "description": "Change the signed-in user's name.",
+        "operationId": "update_current_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/groups": {
+      "get": {
+        "tags": [
+          "Groups"
+        ],
+        "summary": "List Groups",
+        "description": "List all groups the current user is a member of.\n\nArgs:\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    List of groups the user belongs to",
+        "operationId": "list_groups",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/GroupResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List Groups"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "summary": "Create Group",
+        "description": "Create a new group.\n\nThe authenticated user becomes the creator and first member of the group.\nA unique invite code is generated for others to join.\n\nArgs:\n    group_data: Group creation data (name)\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    Created group with invite code\n\nRaises:\n    HTTPException: If invite code generation fails after retries",
+        "operationId": "create_group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "500": {
+            "description": "Failed to generate unique invite code"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/groups/{group_id}": {
+      "get": {
+        "tags": [
+          "Groups"
+        ],
+        "summary": "Get Group",
+        "description": "Get details of a specific group.\n\nArgs:\n    group_id: ID of the group\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    Group details\n\nRaises:\n    HTTPException: 404 if group not found, 403 if not a member",
+        "operationId": "get_group",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/join": {
+      "post": {
+        "tags": [
+          "Groups"
+        ],
+        "summary": "Join Group",
+        "description": "Join a group using an invite code.\n\nArgs:\n    join_data: Contains the invite code\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    The group that was joined\n\nRaises:\n    HTTPException: 404 if invite code invalid, 400 if already a member",
+        "operationId": "join_group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupJoin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "404": {
+            "description": "Invalid invite code"
+          },
+          "400": {
+            "description": "You are already a member of this group"
+          },
+          "429": {
+            "description": "Too many join attempts, try again later"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/groups/{group_id}/members": {
+      "get": {
+        "tags": [
+          "Groups"
+        ],
+        "summary": "List Group Members",
+        "description": "List all members of a group.\n\nArgs:\n    group_id: ID of the group\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    List of group members with join dates\n\nRaises:\n    HTTPException: 404 if group not found, 403 if not a member",
+        "operationId": "list_group_members",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GroupMemberResponse"
+                  },
+                  "title": "Response List Group Members"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/leave": {
+      "delete": {
+        "tags": [
+          "Groups"
+        ],
+        "summary": "Leave Group",
+        "description": "Leave a group (self-removal).\n\nAny member can leave a group. If the leaving member is an admin,\nthe oldest remaining member is promoted to admin. If the leaving member\nis the last member, the group is automatically deleted.\n\nArgs:\n    group_id: ID of the group to leave\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    None (204 No Content)\n\nRaises:\n    HTTPException: 404 if group not found, 403 if not a member",
+        "operationId": "leave_group",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/members/{user_id}": {
+      "delete": {
+        "tags": [
+          "Groups"
+        ],
+        "summary": "Remove Member",
+        "description": "Remove a member from a group (admin-only).\n\nOnly admins can remove members. If the admin removes themselves,\nadmin succession occurs. If removing the last member would empty\nthe group, the group is automatically deleted.\n\nArgs:\n    group_id: ID of the group\n    user_id: ID of the user to remove\n    current_user: Authenticated user (must be admin)\n    db: Database session\n\nReturns:\n    None (204 No Content)\n\nRaises:\n    HTTPException: 404 if group not found, 403 if not admin, 404 if target user not a member",
+        "operationId": "remove_member",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group / Only group admins can remove members"
+          },
+          "404": {
+            "description": "Group not found / User is not a member of this group"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/tasks": {
+      "post": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Create Task",
+        "description": "Create a new task in a group.\n\nAny member of the group can create tasks. By default, tasks are assigned\nto all current group members. Optionally specify assigned_user_ids to\nassign to specific members only; their order is the rotation order.\nAt least people_required users must be assigned.\n\nThe task's first turn is created straight away, with the first\npeople_required users in the rotation responsible. due_at is when\nthat turn is due (required for recurring tasks).\n\nArgs:\n    group_id: ID of the group\n    task_data: Task creation data (name, emoji, category, assigned_user_ids)\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    Created task with assigned users\n\nRaises:\n    HTTPException: 404 if group not found, 403 if not a member,\n                  400 if assigned_user_ids contains non-members",
+        "operationId": "create_task",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found"
+          },
+          "400": {
+            "description": "Assigned user IDs are not members of this group / Too few assigned users"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "List Tasks",
+        "description": "List all tasks in a group.\n\nBy default, only active tasks are returned. Use include_inactive=true\nto also see soft-deleted tasks. Use open_only=true for the to-do list\n(finished one-off tasks drop out), and responsible_user_id to see\nwhose turn it is.\n\nArgs:\n    group_id: ID of the group\n    include_inactive: Whether to include inactive (deleted) tasks\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    List of tasks in the group\n\nRaises:\n    HTTPException: 404 if group not found, 403 if not a member",
+        "operationId": "list_tasks",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "include_inactive",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include soft-deleted tasks",
+              "default": false,
+              "title": "Include Inactive"
+            },
+            "description": "Include soft-deleted tasks"
+          },
+          {
+            "name": "open_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only tasks with an open turn (the to-do list)",
+              "default": false,
+              "title": "Open Only"
+            },
+            "description": "Only tasks with an open turn (the to-do list)"
+          },
+          {
+            "name": "responsible_user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only tasks whose open turn this user is responsible for",
+              "title": "Responsible User Id"
+            },
+            "description": "Only tasks whose open turn this user is responsible for"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TaskResponse"
+                  },
+                  "title": "Response List Tasks"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/tasks/{task_id}": {
+      "get": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Get Task",
+        "description": "Get details of a specific task.\n\nArgs:\n    group_id: ID of the group\n    task_id: ID of the task\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    Task details\n\nRaises:\n    HTTPException: 404 if group/task not found, 403 if not a member",
+        "operationId": "get_task",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found / Task not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Update Task",
+        "description": "Update a task's details.\n\nAny member can update any task in the group. Only provided fields\nwill be updated (partial update).\n\nArgs:\n    group_id: ID of the group\n    task_id: ID of the task\n    task_data: Fields to update (name, emoji, category, schedule fields)\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    Updated task\n\nRaises:\n    HTTPException: 404 if group/task not found, 403 if not a member",
+        "operationId": "update_task",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found / Task not found"
+          },
+          "400": {
+            "description": "Too few assigned users for people_required"
+          },
+          "422": {
+            "description": "Schedule fields are inconsistent"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Delete Task",
+        "description": "Soft delete a task.\n\nOnly admins can delete tasks. This is a soft delete - the task\nis marked as inactive (is_active=False) but not physically removed.\nCompletion history is preserved.\n\nArgs:\n    group_id: ID of the group\n    task_id: ID of the task\n    current_user: Authenticated user (must be admin)\n    db: Database session\n\nReturns:\n    None (204 No Content)\n\nRaises:\n    HTTPException: 404 if group/task not found, 403 if not admin",
+        "operationId": "delete_task",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group / Only group admins can perform this action"
+          },
+          "404": {
+            "description": "Group not found / Task not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/tasks/{task_id}/assignments": {
+      "put": {
+        "tags": [
+          "Tasks"
+        ],
+        "summary": "Update Task Assignments",
+        "description": "Update which users are assigned to a task.\n\nAny member can update task assignments. This completely replaces\nexisting assignments with the new list, whose order becomes the\nrotation order. At least people_required users must be assigned.\n\nArgs:\n    group_id: ID of the group\n    task_id: ID of the task\n    assignment_data: New list of user IDs to assign\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    Updated task with new assignments\n\nRaises:\n    HTTPException: 404 if group/task not found, 403 if not a member,\n                  400 if assigned_user_ids contains non-members",
+        "operationId": "update_task_assignments",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskAssignmentUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found / Task not found"
+          },
+          "400": {
+            "description": "Assigned user IDs are not members of this group / Too few assigned users"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/completions/{task_id}": {
+      "post": {
+        "tags": [
+          "Completions"
+        ],
+        "summary": "Mark Task Complete",
+        "description": "Log the current turn of a task as done.\n\nAny member of the group can log it, not just the people responsible:\n- By default, the person logging it is recorded as having done it\n  (e.g. they did it themselves, or covered for someone).\n- Set done_by_ids to log it on someone else's behalf.\n\nFor recurring tasks, the next turn is created straight away, with the\nnext people in the rotation. next_due_from chooses whether its due\ndate follows the original schedule (default) or counts from now.\n\nArgs:\n    group_id: ID of the group\n    task_id: ID of the task to mark complete\n    data: Optional done_by_ids and next_due_from\n    group: Group object (verified via dependency)\n    current_user: Authenticated user\n    db: Database session\n\nReturns:\n    Created completion record\n\nRaises:\n    HTTPException: 404 if task not found, 400 if task is inactive or\n                  done_by_ids has non-members, 409 if no open turn,\n                  403 if not a group member",
+        "operationId": "mark_task_complete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CompletionCreate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found / Task not found"
+          },
+          "400": {
+            "description": "Cannot complete an inactive task / done_by_ids contains non-members"
+          },
+          "409": {
+            "description": "Task has no open turn (e.g. a one-off task that is already done)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/completions": {
+      "get": {
+        "tags": [
+          "Completions"
+        ],
+        "summary": "List Group Completions",
+        "description": "The group's logbook: completions, most recent first.\n\nSupports filtering by task or by who did it, and pagination via\nskip/limit parameters.\n\nArgs:\n    group_id: ID of the group\n    task_id: Optional filter by specific task\n    user_id: Optional filter by a user who did it\n    skip: Number of records to skip (for pagination)\n    limit: Max records to return (max 100)\n    group: Group object (verified via dependency)\n    db: Database session\n\nReturns:\n    List of logbook entries\n\nRaises:\n    HTTPException: 403 if not a group member",
+        "operationId": "list_group_completions",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by specific task",
+              "title": "Task Id"
+            },
+            "description": "Filter by specific task"
+          },
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by who did it",
+              "title": "User Id"
+            },
+            "description": "Filter by who did it"
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of records to skip",
+              "default": 0,
+              "title": "Skip"
+            },
+            "description": "Number of records to skip"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Max number of records to return",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "Max number of records to return"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CompletionLogEntry"
+                  },
+                  "title": "Response List Group Completions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/completions/tasks/{task_id}": {
+      "get": {
+        "tags": [
+          "Completions"
+        ],
+        "summary": "Get Task Completion History",
+        "description": "Get completion history for a specific task, most recent first.\n\nArgs:\n    group_id: ID of the group\n    task_id: ID of the task\n    limit: Number of recent completions to return (max 50)\n    group: Group object (verified via dependency)\n    db: Database session\n\nReturns:\n    List of logbook entries for the task\n\nRaises:\n    HTTPException: 404 if task not found, 403 if not a group member",
+        "operationId": "get_task_completion_history",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "description": "Number of recent completions to return",
+              "default": 10,
+              "title": "Limit"
+            },
+            "description": "Number of recent completions to return"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CompletionLogEntry"
+                  },
+                  "title": "Response Get Task Completion History"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found / Task not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/tasks/{task_id}/nudge": {
+      "post": {
+        "tags": [
+          "Nudges"
+        ],
+        "summary": "Nudge Task",
+        "description": "Nudge everyone responsible for a task's current turn (except yourself).\n\nA turn can be nudged at any time, overdue or not, but each person\ncan nudge a given turn at most once every 24 hours.\n\nEach person can also send at most 30 nudge requests an hour (rate_limit.NUDGE_PER_USER).\n\nReturns:\n    One nudge per person nudged",
+        "operationId": "nudge_task",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NudgeResponse"
+                  },
+                  "title": "Response Nudge Task"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found / Task not found"
+          },
+          "400": {
+            "description": "You're the only one responsible for this turn"
+          },
+          "409": {
+            "description": "Task has no open turn"
+          },
+          "429": {
+            "description": "You nudged this turn too recently, or are sending too many nudges"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/nudges/me": {
+      "get": {
+        "tags": [
+          "Nudges"
+        ],
+        "summary": "My Nudges",
+        "description": "Nudges you've received in this group, newest first.\n\nOnly nudges about turns that are still open are shown: once a turn\nis done, its nudges no longer need attention.",
+        "operationId": "my_nudges",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "unseen_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Only nudges not yet marked as seen",
+              "default": false,
+              "title": "Unseen Only"
+            },
+            "description": "Only nudges not yet marked as seen"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NudgeResponse"
+                  },
+                  "title": "Response My Nudges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/groups/{group_id}/nudges/{nudge_id}/seen": {
+      "post": {
+        "tags": [
+          "Nudges"
+        ],
+        "summary": "Mark Nudge Seen",
+        "description": "Mark a nudge you received as seen. Marking it again changes nothing.",
+        "operationId": "mark_nudge_seen",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "nudge_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Nudge Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NudgeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Could not validate credentials"
+          },
+          "403": {
+            "description": "Not a member of this group"
+          },
+          "404": {
+            "description": "Group not found / Nudge not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "summary": "Root",
+        "description": "Root endpoint - API welcome message.",
+        "operationId": "root",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health Check",
+        "description": "Health check endpoint.\n\nRuns a trivial query, so a load balancer or uptime monitor sees a 503\nwhen the API is up but can't reach its database.",
+        "operationId": "health_check",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccountDelete": {
+        "properties": {
+          "apple_authorization_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apple Authorization Code"
+          }
+        },
+        "type": "object",
+        "title": "AccountDelete",
+        "description": "Optional details when deleting the signed-in account."
+      },
+      "AppleSignIn": {
+        "properties": {
+          "identity_token": {
+            "type": "string",
+            "title": "Identity Token"
+          },
+          "nonce": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nonce"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "identity_token"
+        ],
+        "title": "AppleSignIn",
+        "description": "Sign in with Apple, from the app's ASAuthorizationAppleIDCredential."
+      },
+      "CompletionCreate": {
+        "properties": {
+          "done_by_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done By Ids"
+          },
+          "next_due_from": {
+            "type": "string",
+            "enum": [
+              "schedule",
+              "completion"
+            ],
+            "title": "Next Due From",
+            "default": "schedule"
+          }
+        },
+        "type": "object",
+        "title": "CompletionCreate",
+        "description": "Schema for logging a task as done. All fields are optional."
+      },
+      "CompletionLogEntry": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "task_id": {
+            "type": "integer",
+            "title": "Task Id"
+          },
+          "task_name": {
+            "type": "string",
+            "title": "Task Name"
+          },
+          "instance_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instance Id"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Completed At"
+          },
+          "logged_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "done_by": {
+            "items": {
+              "$ref": "#/components/schemas/UserSummary"
+            },
+            "type": "array",
+            "title": "Done By"
+          },
+          "responsible": {
+            "items": {
+              "$ref": "#/components/schemas/UserSummary"
+            },
+            "type": "array",
+            "title": "Responsible"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "task_id",
+          "task_name",
+          "completed_at",
+          "logged_by",
+          "done_by",
+          "responsible"
+        ],
+        "title": "CompletionLogEntry",
+        "description": "One entry in a group's logbook.\n\nIf done_by differs from responsible, someone covered for (or helped)\nthe people whose turn it was. responsible is empty for completions\nlogged before turns existed. People who have deleted their account\ndrop out of done_by and responsible, and logged_by becomes None."
+      },
+      "CompletionResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "task_id": {
+            "type": "integer",
+            "title": "Task Id"
+          },
+          "instance_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instance Id"
+          },
+          "group_id": {
+            "type": "integer",
+            "title": "Group Id"
+          },
+          "logged_by_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logged By Id"
+          },
+          "done_by_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Done By Ids"
+          },
+          "completed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Completed At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "task_id",
+          "group_id",
+          "logged_by_id",
+          "done_by_ids",
+          "completed_at"
+        ],
+        "title": "CompletionResponse",
+        "description": "Schema for the completion created when logging a task."
+      },
+      "EmailCodeRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "EmailCodeRequest",
+        "description": "Ask for a sign-in code to be emailed."
+      },
+      "EmailCodeVerify": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^\\d{6}$",
+            "title": "Code"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "code"
+        ],
+        "title": "EmailCodeVerify",
+        "description": "Sign in with the code from the email."
+      },
+      "GroupCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "GroupCreate",
+        "description": "Schema for creating a new group."
+      },
+      "GroupJoin": {
+        "properties": {
+          "invite_code": {
+            "type": "string",
+            "title": "Invite Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "invite_code"
+        ],
+        "title": "GroupJoin",
+        "description": "Schema for joining a group via invite code."
+      },
+      "GroupMemberResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "joined_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Joined At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "joined_at"
+        ],
+        "title": "GroupMemberResponse",
+        "description": "Schema for group member information."
+      },
+      "GroupResponse": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "invite_code": {
+            "type": "string",
+            "title": "Invite Code"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "id",
+          "invite_code",
+          "created_at",
+          "created_by"
+        ],
+        "title": "GroupResponse",
+        "description": "Schema for group responses."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "NudgeResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "task_id": {
+            "type": "integer",
+            "title": "Task Id"
+          },
+          "task_name": {
+            "type": "string",
+            "title": "Task Name"
+          },
+          "instance_id": {
+            "type": "integer",
+            "title": "Instance Id"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "from_user": {
+            "$ref": "#/components/schemas/UserSummary"
+          },
+          "to_user": {
+            "$ref": "#/components/schemas/UserSummary"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "seen": {
+            "type": "boolean",
+            "title": "Seen"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "task_id",
+          "task_name",
+          "instance_id",
+          "from_user",
+          "to_user",
+          "created_at",
+          "seen"
+        ],
+        "title": "NudgeResponse",
+        "description": "A nudge, with enough context to show it."
+      },
+      "OwedTurnResponse": {
+        "properties": {
+          "owed_by_user_id": {
+            "type": "integer",
+            "title": "Owed By User Id"
+          },
+          "owed_to_user_id": {
+            "type": "integer",
+            "title": "Owed To User Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "owed_by_user_id",
+          "owed_to_user_id",
+          "created_at"
+        ],
+        "title": "OwedTurnResponse",
+        "description": "A turn one member owes another on this task, after being covered for."
+      },
+      "RefreshRequest": {
+        "properties": {
+          "refresh_token": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Refresh Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "refresh_token"
+        ],
+        "title": "RefreshRequest",
+        "description": "A refresh token, to swap for new tokens or to revoke."
+      },
+      "TaskAssignmentUpdate": {
+        "properties": {
+          "assigned_user_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Assigned User Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assigned_user_ids"
+        ],
+        "title": "TaskAssignmentUpdate",
+        "description": "Schema for updating task assignments."
+      },
+      "TaskCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "emoji": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emoji"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "assigned_user_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned User Ids"
+          },
+          "schedule_type": {
+            "type": "string",
+            "enum": [
+              "one_off",
+              "recurring"
+            ],
+            "title": "Schedule Type",
+            "default": "one_off"
+          },
+          "interval_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Days"
+          },
+          "people_required": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "People Required",
+            "default": 1
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TaskCreate",
+        "description": "Schema for creating a new task."
+      },
+      "TaskResponse": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "emoji": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emoji"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "group_id": {
+            "type": "integer",
+            "title": "Group Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "schedule_type": {
+            "type": "string",
+            "enum": [
+              "one_off",
+              "recurring"
+            ],
+            "title": "Schedule Type"
+          },
+          "interval_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Days"
+          },
+          "people_required": {
+            "type": "integer",
+            "title": "People Required"
+          },
+          "assigned_user_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Assigned User Ids",
+            "default": []
+          },
+          "current_turn": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owed_turns": {
+            "items": {
+              "$ref": "#/components/schemas/OwedTurnResponse"
+            },
+            "type": "array",
+            "title": "Owed Turns",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "id",
+          "group_id",
+          "created_at",
+          "is_active",
+          "schedule_type",
+          "people_required"
+        ],
+        "title": "TaskResponse",
+        "description": "Schema for task responses."
+      },
+      "TaskUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "emoji": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emoji"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "schedule_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "one_off",
+                  "recurring"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Type"
+          },
+          "interval_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Days"
+          },
+          "people_required": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "People Required"
+          }
+        },
+        "type": "object",
+        "title": "TaskUpdate",
+        "description": "Schema for updating task information."
+      },
+      "Token": {
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "title": "Access Token"
+          },
+          "refresh_token": {
+            "type": "string",
+            "title": "Refresh Token"
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Token Type",
+            "default": "bearer"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          },
+          "is_new_user": {
+            "type": "boolean",
+            "title": "Is New User",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "access_token",
+          "refresh_token",
+          "expires_in"
+        ],
+        "title": "Token",
+        "description": "Tokens from signing in or refreshing.\n\nSend access_token as a Bearer token; it lasts ACCESS_TOKEN_EXPIRE_MINUTES.\nWhen it runs out, swap refresh_token for new tokens at /auth/refresh."
+      },
+      "TurnResponse": {
+        "properties": {
+          "instance_id": {
+            "type": "integer",
+            "title": "Instance Id"
+          },
+          "due_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due At"
+          },
+          "responsible_user_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Responsible User Ids"
+          },
+          "is_overdue": {
+            "type": "boolean",
+            "title": "Is Overdue"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instance_id",
+          "responsible_user_ids",
+          "is_overdue"
+        ],
+        "title": "TurnResponse",
+        "description": "The current open turn of a task."
+      },
+      "UserResponse": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "title": "Email"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "name",
+          "id",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "UserResponse",
+        "description": "Schema for user responses."
+      },
+      "UserSummary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "UserSummary",
+        "description": "Just enough about a user to show their name."
+      },
+      "UserUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "UserUpdate",
+        "description": "Change the signed-in user's profile. Only the name can change."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

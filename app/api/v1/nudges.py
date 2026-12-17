@@ -7,7 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import get_current_group_member, get_current_user
-from app.core import clock
+from app.core import clock, rate_limit
 from app.database import get_db
 from app.models.group import Group
 from app.models.nudge import Nudge
@@ -58,7 +58,10 @@ def nudge_query(db: Session):
         404: {"description": "Group not found / Task not found"},
         400: {"description": "You're the only one responsible for this turn"},
         409: {"description": "Task has no open turn"},
-        429: {"description": "You nudged this turn too recently"},
+        429: {
+            "description": "You nudged this turn too recently, "
+            "or are sending too many nudges"
+        },
     },
 )
 def nudge_task(
@@ -74,9 +77,12 @@ def nudge_task(
     A turn can be nudged at any time, overdue or not, but each person
     can nudge a given turn at most once every 24 hours.
 
+    Each person can also send at most 30 nudge requests an hour (rate_limit.NUDGE_PER_USER).
+
     Returns:
         One nudge per person nudged
     """
+    rate_limit.hit(db, rate_limit.NUDGE_PER_USER, current_user.id)
     task = (
         db.query(Task)
         .filter(

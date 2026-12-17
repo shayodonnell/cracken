@@ -15,5 +15,8 @@ email-validator==2.4.0
 # Authentication & Security
 PyJWT[crypto]==2.15.1  # [crypto]: RS256, to check Sign in with Apple tokens
 
+# Error tracking (only used when SENTRY_DSN is set)
+sentry-sdk==3.1.0
+
 # Utilities
 python-dotenv==1.2.4

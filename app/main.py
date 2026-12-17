@@ -3,13 +3,29 @@
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.v1 import auth, completions, groups, nudges, tasks
 from app.config import Settings, settings
+from app.core.observability import (
+    RequestContextMiddleware,
+    configure_logging,
+    init_error_tracking,
+)
 from app.database import get_db
+
+
+def operation_id(route: APIRoute) -> str:
+    """Name each operation in the OpenAPI schema after its function.
+
+    The default joins the function name, path and method
+    (``get_task_api_v1_groups__group_id__tasks__task_id__get``); clients
+    generated from the schema, such as the iOS app's, use these names.
+    """
+    return route.name
 
 
 def build_app(config: Settings) -> FastAPI:
@@ -22,6 +38,7 @@ def build_app(config: Settings) -> FastAPI:
         docs_url="/docs" if docs else None,
         redoc_url="/redoc" if docs else None,
         openapi_url="/openapi.json" if docs else None,
+        generate_unique_id_function=operation_id,
     )
     if config.CORS_ORIGINS:
         app.add_middleware(
@@ -31,9 +48,16 @@ def build_app(config: Settings) -> FastAPI:
             allow_credentials=False,
             allow_methods=["*"],
             allow_headers=["*"],
+            # Lets a browser client read the ID to quote in bug reports
+            expose_headers=["X-Request-ID"],
         )
+    # Added last, so it wraps everything else and sees every request
+    app.add_middleware(RequestContextMiddleware)
     return app
 
+
+configure_logging(settings)
+init_error_tracking(settings)
 
 # Create FastAPI application instance
 app = build_app(settings)
