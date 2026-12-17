@@ -34,7 +34,8 @@ class CompletionResponse(BaseModel):
     task_id: int
     instance_id: int | None = None
     group_id: int
-    logged_by_id: int
+    # None once the person who logged it has deleted their account
+    logged_by_id: int | None
     done_by_ids: list[int]
     completed_at: datetime
 
@@ -56,7 +57,8 @@ class CompletionLogEntry(BaseModel):
 
     If done_by differs from responsible, someone covered for (or helped)
     the people whose turn it was. responsible is empty for completions
-    logged before turns existed.
+    logged before turns existed. People who have deleted their account
+    drop out of done_by and responsible, and logged_by becomes None.
     """
 
     id: int
@@ -65,6 +67,7 @@ class CompletionLogEntry(BaseModel):
     instance_id: int | None = None
     due_at: datetime | None = None
     completed_at: datetime
-    logged_by: UserSummary
+    # None once the person who logged it has deleted their account
+    logged_by: UserSummary | None
     done_by: list[UserSummary]
     responsible: list[UserSummary]

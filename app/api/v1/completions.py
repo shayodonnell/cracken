@@ -44,7 +44,9 @@ def to_log_entry(completion: Completion) -> CompletionLogEntry:
         instance_id=completion.instance_id,
         due_at=instance.due_at if instance else None,
         completed_at=completion.completed_at,
-        logged_by=UserSummary.model_validate(completion.logged_by),
+        logged_by=UserSummary.model_validate(completion.logged_by)
+        if completion.logged_by
+        else None,
         done_by=[
             UserSummary.model_validate(u)
             for u in sorted(completion.done_by, key=lambda u: u.id)

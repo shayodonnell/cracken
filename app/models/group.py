@@ -24,7 +24,9 @@ class Group(Base):
     name = Column(String(100), nullable=False)
     invite_code = Column(String(20), unique=True, index=True, nullable=False)
     created_at = Column(DateTime, default=clock.utcnow, nullable=False)
-    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_by = Column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
     # Relationships
     # Many-to-many with users through group_members association table
