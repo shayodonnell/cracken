@@ -29,7 +29,7 @@ jobs:
       name: staging
       url: https://staging-api.shayodonnell.com/health
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The commit CI tested, not whatever main is now
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -50,7 +50,7 @@ jobs:
       name: production
       url: https://api.shayodonnell.com/health
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: superfly/flyctl-actions/setup-flyctl@master
