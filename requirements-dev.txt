@@ -2,5 +2,5 @@
 -r requirements.txt
 
 pytest==9.2.0
-httpx2==2.18.1  # Used by FastAPI's TestClient (Starlette prefers httpx2 over httpx)
-ruff==0.17.7  # Linter and formatter (config in ruff.toml)
+httpx2==2.18.2  # Used by FastAPI's TestClient (Starlette prefers httpx2 over httpx)
+ruff==0.17.8  # Linter and formatter (config in ruff.toml)
